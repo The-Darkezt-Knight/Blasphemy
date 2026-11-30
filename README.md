@@ -2,50 +2,36 @@
 
 Blasphemy is a horizontally progressing hack-and-slash game built with Python and Pygame.
 
-## Phase 1
+## Current prototype
 
-The `phase-1` branch contains the first playable movement prototype:
+The `phase-1` branch currently contains:
 
-- Walk left and right
-- Sprint
-- Jump, fall, and land
+- Walk and sprint animations
+- A shared jump-and-fall animation
+- Ground-only sliding with a short cooldown
+- Automatic sprite inversion when facing left
+- Variable animation frame counts loaded from numbered PNG files
+- A collision box independent of the 64x64 artwork
 - Platform, wall, floor, and ceiling collision
-- Player movement states
-- A temporary test arena and debug panel
+- A temporary test arena and animation debug panel
 
-The player and environment deliberately use placeholder graphics. Finished sprites, sliding, attacks, enemies, and camera scrolling belong to later development phases.
+Attack and death frames are loaded and validated, but their gameplay states will be connected during the combat phase.
 
 ## Requirements
 
-- Python 3.10 or newer
+- Python 3.10 through 3.13
 - Pygame 2.6.1
 
-## Setup
-
-Create and activate a virtual environment, then install the dependency:
-
-```bash
-python -m venv .venv
-```
-
-On Windows PowerShell:
+Install Pygame:
 
 ```powershell
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+py -3.13 -m pip install --only-binary=:all: pygame==2.6.1
 ```
 
-On macOS or Linux:
+Run the prototype:
 
-```bash
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-Start the prototype:
-
-```bash
-python main.py
+```powershell
+py -3.13 main.py
 ```
 
 ## Controls
@@ -56,5 +42,6 @@ python main.py
 | Move right | `D` or Right Arrow |
 | Sprint | Hold Left or Right Shift while moving |
 | Jump | Space |
+| Slide | Left or Right Ctrl |
 | Quit | Escape |
 

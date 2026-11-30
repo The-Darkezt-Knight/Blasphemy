@@ -1,4 +1,4 @@
-"""Main application loop for the Blasphemy Phase 1 prototype."""
+"""Main application loop for the Blasphemy player prototype."""
 
 import pygame
 
@@ -30,8 +30,6 @@ class Game:
 
     def run(self) -> None:
         while self.running:
-            # Capping unusually long frames prevents tunneling after dragging
-            # or pausing the window in a debugger.
             dt = min(self.clock.tick(FPS) / 1000.0, 0.05)
             self._handle_events()
             self._update(dt)
@@ -48,25 +46,33 @@ class Game:
                     self.running = False
                 elif event.key == pygame.K_SPACE:
                     self.player.request_jump()
+                elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL):
+                    self.player.request_slide()
 
     def _update(self, dt: float) -> None:
-        keys = pygame.key.get_pressed()
-        self.player.update(keys, self.level.collision_rects, dt)
+        self.player.update(
+            pygame.key.get_pressed(), self.level.collision_rects, dt
+        )
 
     def _draw(self) -> None:
         self.screen.fill(BACKGROUND_COLOR)
         self.level.draw(self.screen)
-        self.screen.blit(self.player.image, self.player.rect)
+        self.player.draw(self.screen)
         self._draw_debug_panel()
         pygame.display.flip()
 
     def _draw_debug_panel(self) -> None:
         lines = [
             f"State: {self.player.state.value}",
+            f"Animation: {self.player.animator.current_name}",
+            f"Frame: {int(self.player.animator.frame_position) + 1}/"
+            f"{self.player.animator.frame_count(self.player.animator.current_name)}",
             f"Velocity: ({self.player.velocity.x:.0f}, {self.player.velocity.y:.0f})",
             f"Grounded: {self.player.grounded}",
+            f"Slide cooldown: {self.player.slide_cooldown_remaining:.2f}s",
             f"FPS: {self.clock.get_fps():.0f}",
-            "Move: A/D or arrows | Sprint: Shift | Jump: Space | Quit: Esc",
+            "Move: A/D or arrows | Sprint: Shift | Jump: Space",
+            "Slide: Ctrl | Quit: Esc",
         ]
 
         rendered = [self.font.render(line, True, TEXT_COLOR) for line in lines]

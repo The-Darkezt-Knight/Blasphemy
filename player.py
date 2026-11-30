@@ -1,17 +1,21 @@
-"""Player movement, state tracking, physics, and collision handling."""
+"""Animated player movement, physics, sliding, and collision handling."""
 
 from enum import Enum
 
 import pygame
 
+from animation import AnimationController
 from settings import (
     GRAVITY,
     JUMP_SPEED,
     MAX_FALL_SPEED,
-    PLAYER_ACCENT_COLOR,
-    PLAYER_COLOR,
     PLAYER_HEIGHT,
+    PLAYER_SLIDE_HEIGHT,
+    PLAYER_SPRITE_FOOT_OFFSET,
     PLAYER_WIDTH,
+    SLIDE_COOLDOWN,
+    SLIDE_DURATION,
+    SLIDE_SPEED,
     SPRINT_SPEED,
     WALK_SPEED,
 )
@@ -23,38 +27,45 @@ class PlayerState(str, Enum):
     RUNNING = "RUNNING"
     JUMPING = "JUMPING"
     FALLING = "FALLING"
+    SLIDING = "SLIDING"
+
+
+STATE_ANIMATIONS = {
+    PlayerState.IDLE: "idle",
+    PlayerState.WALKING: "walk",
+    PlayerState.RUNNING: "run",
+    PlayerState.JUMPING: "jump",
+    PlayerState.FALLING: "jump",
+    PlayerState.SLIDING: "slide",
+}
 
 
 class Player(pygame.sprite.Sprite):
-    """A temporary rectangular warrior with platforming physics."""
+    """The warrior, using a stable hitbox independent from its artwork."""
 
     def __init__(self, spawn: tuple[int, int]) -> None:
         super().__init__()
-        self.image = pygame.Surface((PLAYER_WIDTH, PLAYER_HEIGHT), pygame.SRCALPHA)
-        self.rect = self.image.get_rect(topleft=spawn)
-
+        self.rect = pygame.Rect(*spawn, PLAYER_WIDTH, PLAYER_HEIGHT)
         self.position = pygame.Vector2(self.rect.topleft)
         self.velocity = pygame.Vector2()
+
         self.state = PlayerState.FALLING
         self.facing = 1
         self.grounded = False
+        self.sliding = False
+        self.slide_time_remaining = 0.0
+        self.slide_cooldown_remaining = 0.0
+
         self._jump_requested = False
-        self._draw_placeholder()
-
-    def _draw_placeholder(self) -> None:
-        """Draw a readable warrior placeholder until sprite art is added."""
-        self.image.fill((0, 0, 0, 0))
-        body = pygame.Rect(6, 14, PLAYER_WIDTH - 12, PLAYER_HEIGHT - 14)
-        pygame.draw.rect(self.image, PLAYER_COLOR, body, border_radius=6)
-        pygame.draw.circle(self.image, PLAYER_ACCENT_COLOR, (PLAYER_WIDTH // 2, 12), 11)
-
-        # A short gold line shows which direction the player is facing.
-        eye_x = PLAYER_WIDTH // 2 + (5 * self.facing)
-        pygame.draw.line(self.image, PLAYER_ACCENT_COLOR, (eye_x, 28), (eye_x, 48), 3)
+        self._slide_requested = False
+        self.animator = AnimationController()
+        self.image = self.animator.frame(self.facing)
 
     def request_jump(self) -> None:
-        """Queue one jump; it is accepted only if the player is grounded."""
         self._jump_requested = True
+
+    def request_slide(self) -> None:
+        self._slide_requested = True
 
     def update(
         self,
@@ -62,28 +73,84 @@ class Player(pygame.sprite.Sprite):
         collision_rects: list[pygame.Rect],
         dt: float,
     ) -> None:
+        self.slide_cooldown_remaining = max(
+            0.0, self.slide_cooldown_remaining - dt
+        )
+
         direction = int(keys[pygame.K_d] or keys[pygame.K_RIGHT]) - int(
             keys[pygame.K_a] or keys[pygame.K_LEFT]
         )
         sprinting = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
 
-        speed = SPRINT_SPEED if sprinting else WALK_SPEED
-        self.velocity.x = direction * speed
+        if self._slide_requested:
+            self._try_start_slide()
+        self._slide_requested = False
 
-        if direction and direction != self.facing:
-            self.facing = direction
-            self._draw_placeholder()
+        if self.sliding:
+            self.velocity.x = self.facing * SLIDE_SPEED
+            self._jump_requested = False
+        else:
+            speed = SPRINT_SPEED if sprinting else WALK_SPEED
+            self.velocity.x = direction * speed
+            if direction:
+                self.facing = direction
 
-        if self._jump_requested and self.grounded:
-            self.velocity.y = -JUMP_SPEED
-            self.grounded = False
+            if self._jump_requested and self.grounded:
+                self.velocity.y = -JUMP_SPEED
+                self.grounded = False
         self._jump_requested = False
 
         self.velocity.y = min(self.velocity.y + GRAVITY * dt, MAX_FALL_SPEED)
-
         self._move_horizontal(collision_rects, dt)
         self._move_vertical(collision_rects, dt)
+
+        if self.sliding:
+            self.slide_time_remaining -= dt
+            if not self.grounded:
+                self._finish_slide(collision_rects)
+            elif self.slide_time_remaining <= 0:
+                if self._can_stand(collision_rects):
+                    self._finish_slide(collision_rects)
+                else:
+                    # Remain low if a future level contains a low ceiling.
+                    self.velocity.x = 0
+
         self._update_state(direction, sprinting)
+        self.animator.play(STATE_ANIMATIONS[self.state])
+        self.animator.update(dt)
+        self.image = self.animator.frame(self.facing)
+
+    def _try_start_slide(self) -> None:
+        if self.sliding or not self.grounded or self.slide_cooldown_remaining > 0:
+            return
+
+        bottom = self.rect.bottom
+        self.rect.height = PLAYER_SLIDE_HEIGHT
+        self.rect.bottom = bottom
+        self.position.update(self.rect.topleft)
+        self.sliding = True
+        self.slide_time_remaining = SLIDE_DURATION
+        self.animator.play("slide", restart=True)
+
+    def _finish_slide(self, collision_rects: list[pygame.Rect]) -> None:
+        if not self._can_stand(collision_rects):
+            return
+        bottom = self.rect.bottom
+        self.rect.height = PLAYER_HEIGHT
+        self.rect.bottom = bottom
+        self.position.update(self.rect.topleft)
+        self.sliding = False
+        self.slide_time_remaining = 0.0
+        self.slide_cooldown_remaining = SLIDE_COOLDOWN
+
+    def _can_stand(self, collision_rects: list[pygame.Rect]) -> bool:
+        standing_rect = pygame.Rect(
+            self.rect.x,
+            self.rect.bottom - PLAYER_HEIGHT,
+            PLAYER_WIDTH,
+            PLAYER_HEIGHT,
+        )
+        return not any(standing_rect.colliderect(rect) for rect in collision_rects)
 
     def _move_horizontal(self, collision_rects: list[pygame.Rect], dt: float) -> None:
         self.position.x += self.velocity.x * dt
@@ -97,6 +164,7 @@ class Player(pygame.sprite.Sprite):
             elif self.velocity.x < 0:
                 self.rect.left = obstacle.right
             self.position.x = self.rect.x
+            self.velocity.x = 0
 
     def _move_vertical(self, collision_rects: list[pygame.Rect], dt: float) -> None:
         self.position.y += self.velocity.y * dt
@@ -115,7 +183,9 @@ class Player(pygame.sprite.Sprite):
             self.position.y = self.rect.y
 
     def _update_state(self, direction: int, sprinting: bool) -> None:
-        if not self.grounded:
+        if self.sliding:
+            self.state = PlayerState.SLIDING
+        elif not self.grounded:
             self.state = (
                 PlayerState.JUMPING if self.velocity.y < 0 else PlayerState.FALLING
             )
@@ -125,4 +195,13 @@ class Player(pygame.sprite.Sprite):
             self.state = PlayerState.RUNNING
         else:
             self.state = PlayerState.WALKING
+
+    def draw(self, surface: pygame.Surface) -> None:
+        image_rect = self.image.get_rect(
+            midbottom=(
+                self.rect.centerx,
+                self.rect.bottom + PLAYER_SPRITE_FOOT_OFFSET,
+            )
+        )
+        surface.blit(self.image, image_rect)
 
