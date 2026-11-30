@@ -1,0 +1,25 @@
+"""Shared configuration for the Phase 1 prototype."""
+
+TITLE = "Blasphemy - Phase 1"
+SCREEN_WIDTH = 1280
+SCREEN_HEIGHT = 720
+FPS = 60
+
+# Colors
+BACKGROUND_COLOR = (17, 19, 28)
+PLATFORM_COLOR = (74, 82, 104)
+PLATFORM_TOP_COLOR = (125, 137, 166)
+PLAYER_COLOR = (205, 61, 72)
+PLAYER_ACCENT_COLOR = (245, 205, 121)
+TEXT_COLOR = (235, 238, 245)
+DEBUG_BACKGROUND_COLOR = (8, 10, 16, 190)
+
+# Player dimensions and movement (pixels and seconds)
+PLAYER_WIDTH = 42
+PLAYER_HEIGHT = 72
+WALK_SPEED = 260.0
+SPRINT_SPEED = 430.0
+JUMP_SPEED = 760.0
+GRAVITY = 2100.0
+MAX_FALL_SPEED = 1100.0
+
