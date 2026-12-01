@@ -8,6 +8,7 @@ from camera import Camera
 from combat import resolve_player_melee_attack
 from dummy import TrainingDummy
 from effects import FloatingDamageNumber
+from enemy import create_level_one_enemies
 from level import Level
 from player import Player
 from settings import (
@@ -42,6 +43,7 @@ class Game:
         self.level = Level()
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.dummy = TrainingDummy()
+        self.enemies = create_level_one_enemies()
         self.camera = Camera(self.level.world_width)
         self.audio = AudioManager()
         self.audio.start_level_music()
@@ -93,21 +95,44 @@ class Game:
                 dt,
                 one_way_rects=self.level.one_way_platforms,
             )
-            hits = resolve_player_melee_attack(self.player, (self.dummy,))
-            for hit in hits:
-                horizontal_offsets = (-12, 0, 12)
-                offset_x = horizontal_offsets[
-                    self.damage_number_sequence % len(horizontal_offsets)
-                ]
-                self.damage_number_sequence += 1
-                self.damage_numbers.append(
-                    FloatingDamageNumber(
-                        hit.amount,
-                        hit.position + pygame.Vector2(offset_x, -8),
-                    )
+            for enemy in self.enemies:
+                enemy.update(
+                    self.player.rect,
+                    self.level.collision_rects,
+                    self.level.one_way_platforms,
+                    dt,
                 )
+            hits = resolve_player_melee_attack(
+                self.player, (self.dummy, *self.enemies)
+            )
+            for hit in hits:
+                self._spawn_damage_number(hit.amount, hit.position)
+            for enemy in self.enemies:
+                attack_hitbox = enemy.active_attack_hitbox
+                if attack_hitbox is None or not attack_hitbox.colliderect(
+                    self.player.rect
+                ):
+                    continue
+                knockback_direction = (
+                    1 if self.player.rect.centerx >= enemy.rect.centerx else -1
+                )
+                if self.player.take_damage(
+                    enemy.damage,
+                    knockback_direction=knockback_direction,
+                ):
+                    self._spawn_damage_number(
+                        enemy.damage,
+                        pygame.Vector2(
+                            self.player.rect.centerx,
+                            self.player.rect.top,
+                        ),
+                        color=(225, 72, 72),
+                    )
             self.level.update_checkpoint(self.player.rect, dt)
-            self._handle_falls_and_defeat()
+            player_died = self._handle_falls_and_defeat()
+            if player_died:
+                for enemy in self.enemies:
+                    enemy.reset()
             self.level_complete = self.level.reached_exit(self.player.rect)
         for damage_number in self.damage_numbers:
             damage_number.update(dt)
@@ -118,23 +143,49 @@ class Game:
         ]
         self.camera.update(self.player.rect, dt)
 
-    def _handle_falls_and_defeat(self) -> None:
+    def _spawn_damage_number(
+        self,
+        amount: int,
+        position: pygame.Vector2,
+        *,
+        color: tuple[int, int, int] = (242, 194, 92),
+    ) -> None:
+        horizontal_offsets = (-12, 0, 12)
+        offset_x = horizontal_offsets[
+            self.damage_number_sequence % len(horizontal_offsets)
+        ]
+        self.damage_number_sequence += 1
+        self.damage_numbers.append(
+            FloatingDamageNumber(
+                amount,
+                position + pygame.Vector2(offset_x, -8),
+                color=color,
+            )
+        )
+
+    def _handle_falls_and_defeat(self) -> bool:
         if self.player.rect.top > PIT_DEATH_Y:
-            self.player.take_damage(PIT_DAMAGE)
+            self.player.take_damage(PIT_DAMAGE, bypass_invulnerability=True)
+            player_died = self.player.health <= 0
             self.player.respawn(
                 self.level.respawn_point,
-                restore_health=self.player.health <= 0,
+                restore_health=player_died,
             )
             self.camera.reset_vertical()
+            return player_died
         elif self.player.health <= 0:
             self.player.respawn(self.level.respawn_point, restore_health=True)
             self.camera.reset_vertical()
+            return True
+        return False
 
     def _draw(self) -> None:
         camera_x = self.camera.offset_x
         camera_y = self.camera.offset_y
         self.background.draw(self.screen, camera_x, camera_y)
         self.level.draw(self.screen, camera_x, camera_y)
+        for enemy in self.enemies:
+            enemy.draw(self.screen, camera_x, camera_y)
         self.dummy.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
         self.level.draw_foreground(
@@ -146,6 +197,7 @@ class Game:
             )
         if self.show_debug:
             self._draw_dummy_hurtbox(camera_x, camera_y)
+            self._draw_enemy_hitboxes(camera_x, camera_y)
             self._draw_attack_hitbox(camera_x, camera_y)
         self._draw_health_bar()
         if self.show_debug:
@@ -175,6 +227,7 @@ class Game:
             f"Camera Y: {self.camera.offset_y}",
             f"Checkpoint: {self.level.active_checkpoint + 1}/{len(self.level.checkpoints)}",
             f"Last fall: {self.player.last_fall_distance}px",
+            f"Enemies active: {sum(enemy.active for enemy in self.enemies)}/{len(self.enemies)}",
             f"FPS: {self.clock.get_fps():.0f}",
             "Move: A/D | Sprint: Shift | Jump: Space | Slide: Ctrl",
             "Attack: J / Left Click | Dummy: C | Debug: F3",
@@ -211,6 +264,25 @@ class Game:
             hitbox.move(-camera_x, -camera_y),
             width=width,
         )
+
+    def _draw_enemy_hitboxes(self, camera_x: int, camera_y: int) -> None:
+        for enemy in self.enemies:
+            if not enemy.visible:
+                continue
+            pygame.draw.rect(
+                self.screen,
+                (221, 95, 81),
+                enemy.rect.move(-camera_x, -camera_y),
+                width=2,
+            )
+            attack_hitbox = enemy.active_attack_hitbox
+            if attack_hitbox is not None:
+                pygame.draw.rect(
+                    self.screen,
+                    (239, 174, 65),
+                    attack_hitbox.move(-camera_x, -camera_y),
+                    width=2,
+                )
 
     def _draw_level_complete(self) -> None:
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)

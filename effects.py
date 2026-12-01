@@ -16,6 +16,7 @@ DAMAGE_NUMBER_OUTLINE = (35, 22, 18)
 class FloatingDamageNumber:
     amount: int
     position: pygame.Vector2
+    color: tuple[int, int, int] = DAMAGE_NUMBER_COLOR
     velocity_y: float = -DAMAGE_NUMBER_RISE_SPEED
     age: float = 0.0
 
@@ -37,7 +38,7 @@ class FloatingDamageNumber:
     ) -> None:
         remaining = max(0.0, 1.0 - self.age / DAMAGE_NUMBER_DURATION)
         alpha = round(255 * remaining)
-        label = font.render(str(self.amount), True, DAMAGE_NUMBER_COLOR)
+        label = font.render(str(self.amount), True, self.color)
         outline = font.render(str(self.amount), True, DAMAGE_NUMBER_OUTLINE)
         label.set_alpha(alpha)
         outline.set_alpha(alpha)

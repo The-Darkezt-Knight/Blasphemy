@@ -1,0 +1,605 @@
+"""Reusable enemy behavior plus the Level 1 Toad and Slime enemies."""
+
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+import pygame
+
+from settings import (
+    ENEMY_KNOCKBACK_SPEED,
+    ENEMY_RESPAWN_DELAY,
+    GRAVITY,
+    GROUND_Y,
+    MAX_FALL_SPEED,
+    PIT_DEATH_Y,
+    SCREEN_WIDTH,
+    SLIME_CHASE_JUMP_SPEED,
+    SLIME_DAMAGE,
+    SLIME_DETECTION_RANGE,
+    SLIME_HEIGHT,
+    SLIME_JUMP_COOLDOWN,
+    SLIME_JUMP_SPEED,
+    SLIME_MAX_HEALTH,
+    SLIME_PATROL_JUMP_SPEED,
+    SLIME_SPRITE_FOOT_OFFSET,
+    SLIME_SPRITE_SIZE,
+    SLIME_WIDTH,
+    TOAD_ATTACK_ACTIVE_FRAMES,
+    TOAD_ATTACK_COOLDOWN,
+    TOAD_ATTACK_HITBOX_SIZE,
+    TOAD_ATTACK_RANGE,
+    TOAD_CHASE_SPEED,
+    TOAD_DAMAGE,
+    TOAD_DETECTION_RANGE,
+    TOAD_HEIGHT,
+    TOAD_MAX_HEALTH,
+    TOAD_PATROL_SPEED,
+    TOAD_SPRITE_FOOT_OFFSET,
+    TOAD_SPRITE_SIZE,
+    TOAD_WIDTH,
+)
+
+
+@dataclass(frozen=True)
+class EnemyAnimationSpec:
+    fps: float
+    loop: bool = True
+
+
+class EnemyAnimator:
+    """Small state-based animation controller shared by enemies."""
+
+    def __init__(
+        self,
+        animations: dict[str, list[pygame.Surface]],
+        specs: dict[str, EnemyAnimationSpec],
+        initial: str,
+    ) -> None:
+        self.animations = animations
+        self.specs = specs
+        self.current = initial
+        self.frame_position = 0.0
+
+    def play(self, name: str, *, restart: bool = False) -> None:
+        if name != self.current or restart:
+            self.current = name
+            self.frame_position = 0.0
+
+    def update(self, dt: float) -> bool:
+        frames = self.animations[self.current]
+        spec = self.specs[self.current]
+        self.frame_position += spec.fps * dt
+        if spec.loop:
+            self.frame_position %= len(frames)
+            return False
+        if self.frame_position >= len(frames):
+            self.frame_position = float(len(frames) - 1)
+            return True
+        return False
+
+    @property
+    def frame_index(self) -> int:
+        return int(self.frame_position)
+
+    def frame(self, facing: int) -> pygame.Surface:
+        image = self.animations[self.current][self.frame_index]
+        return pygame.transform.flip(image, True, False) if facing < 0 else image
+
+
+def _numbered_frames(
+    folder: Path,
+    prefix: str,
+    target_size: tuple[int, int],
+) -> list[pygame.Surface]:
+    pattern = re.compile(rf"^{re.escape(prefix)}_(\d+)\.png$", re.IGNORECASE)
+    paths = []
+    for path in folder.glob(f"{prefix}_*.png"):
+        match = pattern.match(path.name)
+        if match:
+            paths.append((int(match.group(1)), path))
+    paths.sort(key=lambda item: item[0])
+    if not paths:
+        raise FileNotFoundError(f"No frames found for {prefix} in {folder}")
+    return [
+        pygame.transform.scale(
+            pygame.image.load(path).convert_alpha(),
+            target_size,
+        )
+        for _, path in paths
+    ]
+
+
+def _sheet_frames(
+    path: Path,
+    frame_size: tuple[int, int],
+    target_size: tuple[int, int],
+) -> list[pygame.Surface]:
+    sheet = pygame.image.load(path).convert_alpha()
+    frame_width, frame_height = frame_size
+    if sheet.get_height() != frame_height or sheet.get_width() % frame_width:
+        raise ValueError(
+            f"Unexpected sprite sheet size {sheet.get_size()} for {path.as_posix()}"
+        )
+    return [
+        pygame.transform.scale(
+            sheet.subsurface(
+                pygame.Rect(x, 0, frame_width, frame_height)
+            ).copy(),
+            target_size,
+        )
+        for x in range(0, sheet.get_width(), frame_width)
+    ]
+
+
+class Enemy:
+    """Shared health, respawning, collision, drawing, and hit reaction behavior."""
+
+    def __init__(
+        self,
+        spawn: tuple[int, int],
+        patrol_bounds: tuple[int, int],
+        *,
+        size: tuple[int, int],
+        sprite_foot_offset: int,
+        max_health: int,
+        damage: int,
+        animator: EnemyAnimator,
+    ) -> None:
+        self.spawn = pygame.Vector2(spawn)
+        self.patrol_left, self.patrol_right = patrol_bounds
+        self.rect = pygame.Rect(*spawn, *size)
+        self.position = pygame.Vector2(self.rect.topleft)
+        self.velocity = pygame.Vector2()
+        self.sprite_foot_offset = sprite_foot_offset
+        self.max_health = max_health
+        self.health = max_health
+        self.damage = damage
+        self.animator = animator
+        self.facing = -1
+        self.grounded = False
+        self.active = True
+        self.visible = True
+        self.state = "idle"
+        self.last_hit_attack_id: int | None = None
+        self.respawn_elapsed = 0.0
+
+    def take_damage(self, amount: int, attack_id: int, strike_direction: int) -> bool:
+        if not self.active or attack_id == self.last_hit_attack_id:
+            return False
+        self.last_hit_attack_id = attack_id
+        self.health = max(0, self.health - amount)
+        self.velocity.x = strike_direction * ENEMY_KNOCKBACK_SPEED
+        if self.health <= 0:
+            self._die()
+        else:
+            self.state = "hurt"
+            self.animator.play("hurt", restart=True)
+        return True
+
+    def _die(self) -> None:
+        self.active = False
+        self.visible = True
+        self.state = "death"
+        self.respawn_elapsed = 0.0
+        self.velocity.x = 0.0
+        self.animator.play("death", restart=True)
+
+    def reset(self) -> None:
+        self.rect.topleft = (round(self.spawn.x), round(self.spawn.y))
+        self.position.update(self.rect.topleft)
+        self.velocity.update(0.0, 0.0)
+        self.health = self.max_health
+        self.facing = -1
+        self.grounded = False
+        self.active = True
+        self.visible = True
+        self.state = "idle"
+        self.last_hit_attack_id = None
+        self.respawn_elapsed = 0.0
+        self.animator.play("idle", restart=True)
+        self._reset_behavior()
+
+    def _reset_behavior(self) -> None:
+        pass
+
+    def _update_dead(
+        self,
+        collision_rects: list[pygame.Rect],
+        one_way_rects: list[pygame.Rect],
+        dt: float,
+    ) -> None:
+        self.respawn_elapsed += dt
+        if self.visible:
+            self._move_physics(collision_rects, one_way_rects, dt)
+            if self.animator.update(dt):
+                self.visible = False
+        if self.respawn_elapsed >= ENEMY_RESPAWN_DELAY:
+            self.reset()
+
+    def _move_physics(
+        self,
+        collision_rects: list[pygame.Rect],
+        one_way_rects: list[pygame.Rect],
+        dt: float,
+    ) -> bool:
+        self.position.x += self.velocity.x * dt
+        self.rect.x = round(self.position.x)
+        for obstacle in collision_rects:
+            if not self.rect.colliderect(obstacle):
+                continue
+            if self.velocity.x > 0:
+                self.rect.right = obstacle.left
+            elif self.velocity.x < 0:
+                self.rect.left = obstacle.right
+            self.position.x = float(self.rect.x)
+            self.velocity.x = 0.0
+
+        if self.rect.left < self.patrol_left:
+            self.rect.left = self.patrol_left
+            self.position.x = float(self.rect.x)
+            self.velocity.x = max(0.0, self.velocity.x)
+        elif self.rect.right > self.patrol_right:
+            self.rect.right = self.patrol_right
+            self.position.x = float(self.rect.x)
+            self.velocity.x = min(0.0, self.velocity.x)
+
+        previous_bottom = self.rect.bottom
+        vertical_velocity = self.velocity.y
+        self.velocity.y = min(self.velocity.y + GRAVITY * dt, MAX_FALL_SPEED)
+        self.position.y += self.velocity.y * dt
+        self.rect.y = round(self.position.y)
+        intended_bottom = self.rect.bottom
+        self.grounded = False
+
+        for obstacle in collision_rects:
+            if not self.rect.colliderect(obstacle):
+                continue
+            if self.velocity.y > 0:
+                self.rect.bottom = obstacle.top
+                self.grounded = True
+            elif self.velocity.y < 0:
+                self.rect.top = obstacle.bottom
+            self.velocity.y = 0.0
+            self.position.y = float(self.rect.y)
+
+        if vertical_velocity >= 0:
+            landing_tops = [
+                platform.top
+                for platform in one_way_rects
+                if previous_bottom <= platform.top <= intended_bottom
+                and self.rect.right > platform.left
+                and self.rect.left < platform.right
+            ]
+            if landing_tops:
+                landing_top = min(landing_tops)
+                if not self.grounded or landing_top < self.rect.bottom:
+                    self.rect.bottom = landing_top
+                    self.position.y = float(self.rect.y)
+                    self.velocity.y = 0.0
+                    self.grounded = True
+
+        if self.rect.top > PIT_DEATH_Y and self.active:
+            self.health = 0
+            self._die()
+        return self.grounded and vertical_velocity > 0
+
+    @property
+    def active_attack_hitbox(self) -> pygame.Rect | None:
+        return None
+
+    def draw(
+        self,
+        surface: pygame.Surface,
+        camera_x: int = 0,
+        camera_y: int = 0,
+    ) -> None:
+        if not self.visible:
+            return
+        image = self.animator.frame(self.facing)
+        image_rect = image.get_rect(
+            midbottom=(
+                self.rect.centerx - camera_x,
+                self.rect.bottom - camera_y + self.sprite_foot_offset,
+            )
+        )
+        if image_rect.right >= 0 and image_rect.left <= SCREEN_WIDTH:
+            surface.blit(image, image_rect)
+
+
+class Toad(Enemy):
+    """Ground enemy that patrols, chases, and performs a short melee combo."""
+
+    SPECS = {
+        "idle": EnemyAnimationSpec(6.0),
+        "walk": EnemyAnimationSpec(9.0),
+        "attack": EnemyAnimationSpec(14.0, loop=False),
+        "hurt": EnemyAnimationSpec(15.0, loop=False),
+        "death": EnemyAnimationSpec(11.0, loop=False),
+    }
+
+    def __init__(
+        self,
+        spawn: tuple[int, int],
+        patrol_bounds: tuple[int, int],
+    ) -> None:
+        root = Path("animations/enemy/Toad")
+        animations = {
+            "idle": _numbered_frames(root / "idle", "Toad_Idle", TOAD_SPRITE_SIZE),
+            "walk": _numbered_frames(root / "walk", "Toad_Walk", TOAD_SPRITE_SIZE),
+            "attack": _numbered_frames(
+                root / "attack", "Toad_Attack", TOAD_SPRITE_SIZE
+            ),
+            "hurt": _numbered_frames(
+                root / "damaged", "Toad_Damage", TOAD_SPRITE_SIZE
+            ),
+            "death": _numbered_frames(
+                root / "death", "Toad_Death", TOAD_SPRITE_SIZE
+            ),
+        }
+        super().__init__(
+            spawn,
+            patrol_bounds,
+            size=(TOAD_WIDTH, TOAD_HEIGHT),
+            sprite_foot_offset=TOAD_SPRITE_FOOT_OFFSET,
+            max_health=TOAD_MAX_HEALTH,
+            damage=TOAD_DAMAGE,
+            animator=EnemyAnimator(animations, self.SPECS, "idle"),
+        )
+        self.attack_cooldown_remaining = 0.0
+
+    def _reset_behavior(self) -> None:
+        self.attack_cooldown_remaining = 0.0
+
+    def update(
+        self,
+        player_rect: pygame.Rect,
+        collision_rects: list[pygame.Rect],
+        one_way_rects: list[pygame.Rect],
+        dt: float,
+    ) -> None:
+        if not self.active:
+            self._update_dead(collision_rects, one_way_rects, dt)
+            return
+
+        self.attack_cooldown_remaining = max(
+            0.0, self.attack_cooldown_remaining - dt
+        )
+        if self.state == "hurt":
+            self.velocity.x *= max(0.0, 1.0 - 6.0 * dt)
+            self._move_physics(collision_rects, one_way_rects, dt)
+            if self.animator.update(dt):
+                self.state = "idle"
+                self.animator.play("idle", restart=True)
+            return
+
+        if self.state == "attack":
+            self.velocity.x = 0.0
+            self._move_physics(collision_rects, one_way_rects, dt)
+            if self.animator.update(dt):
+                self.state = "idle"
+                self.attack_cooldown_remaining = TOAD_ATTACK_COOLDOWN
+                self.animator.play("idle", restart=True)
+            return
+
+        delta_x = player_rect.centerx - self.rect.centerx
+        vertical_overlap = abs(player_rect.centery - self.rect.centery) < 85
+        if (
+            abs(delta_x) <= TOAD_ATTACK_RANGE
+            and vertical_overlap
+            and self.attack_cooldown_remaining <= 0.0
+        ):
+            self.facing = 1 if delta_x >= 0 else -1
+            self.velocity.x = 0.0
+            self.state = "attack"
+            self.animator.play("attack", restart=True)
+        else:
+            if abs(delta_x) <= TOAD_DETECTION_RANGE and vertical_overlap:
+                self.facing = 1 if delta_x >= 0 else -1
+                self.velocity.x = self.facing * TOAD_CHASE_SPEED
+            else:
+                if self.rect.left <= self.patrol_left:
+                    self.facing = 1
+                elif self.rect.right >= self.patrol_right:
+                    self.facing = -1
+                self.velocity.x = self.facing * TOAD_PATROL_SPEED
+            self.state = "walk"
+            self.animator.play("walk")
+
+        self._move_physics(collision_rects, one_way_rects, dt)
+        self.animator.update(dt)
+
+    @property
+    def active_attack_hitbox(self) -> pygame.Rect | None:
+        if (
+            not self.active
+            or self.state != "attack"
+            or self.animator.frame_index not in TOAD_ATTACK_ACTIVE_FRAMES
+        ):
+            return None
+        width, height = TOAD_ATTACK_HITBOX_SIZE
+        top = self.rect.centery - height // 2
+        left = self.rect.right - 8 if self.facing > 0 else self.rect.left - width + 8
+        return pygame.Rect(left, top, width, height)
+
+
+class Slime(Enemy):
+    """Hopping enemy whose descending body and landing are its attack."""
+
+    SPECS = {
+        "idle": EnemyAnimationSpec(7.0),
+        "jump_start": EnemyAnimationSpec(14.0, loop=False),
+        "jump_up": EnemyAnimationSpec(1.0),
+        "jump_transition": EnemyAnimationSpec(14.0, loop=False),
+        "jump_down": EnemyAnimationSpec(1.0),
+        "jump_land": EnemyAnimationSpec(14.0, loop=False),
+        "hurt": EnemyAnimationSpec(18.0, loop=False),
+        "death": EnemyAnimationSpec(16.0, loop=False),
+    }
+
+    def __init__(
+        self,
+        spawn: tuple[int, int],
+        patrol_bounds: tuple[int, int],
+        color: str,
+    ) -> None:
+        if color not in {"Blue", "Red"}:
+            raise ValueError("Level 1 Slimes must be Blue or Red")
+        root = Path("animations/enemy/Slime")
+        frame_size = (96, 32)
+        animations = {
+            "idle": _sheet_frames(
+                root / "Idle" / f"Sprite Sheet - {color} Idle.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "jump_start": _sheet_frames(
+                root / "Jump" / f"Sprite Sheet - {color} Jump Start-up.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "jump_up": _sheet_frames(
+                root / "Jump" / f"Sprite Sheet - {color} Jump Up.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "jump_transition": _sheet_frames(
+                root / "Jump" / f"Sprite Sheet - {color} Jump to Fall.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "jump_down": _sheet_frames(
+                root / "Jump" / f"Sprite Sheet - {color} Jump Down.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "jump_land": _sheet_frames(
+                root / "Jump" / f"Sprite Sheet - {color} Jump Land.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "hurt": _sheet_frames(
+                root / "Hurt" / f"Sprite Sheet - {color} Hurt - No Flash.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+            "death": _sheet_frames(
+                root / "Death" / f"Sprite Sheet - {color} Death - No Flash.png",
+                frame_size,
+                SLIME_SPRITE_SIZE,
+            ),
+        }
+        super().__init__(
+            spawn,
+            patrol_bounds,
+            size=(SLIME_WIDTH, SLIME_HEIGHT),
+            sprite_foot_offset=SLIME_SPRITE_FOOT_OFFSET,
+            max_health=SLIME_MAX_HEALTH,
+            damage=SLIME_DAMAGE,
+            animator=EnemyAnimator(animations, self.SPECS, "idle"),
+        )
+        self.color = color
+        self.jump_cooldown_remaining = 0.35
+        self.pending_jump_speed = SLIME_PATROL_JUMP_SPEED
+
+    def _reset_behavior(self) -> None:
+        self.jump_cooldown_remaining = 0.35
+        self.pending_jump_speed = SLIME_PATROL_JUMP_SPEED
+
+    def update(
+        self,
+        player_rect: pygame.Rect,
+        collision_rects: list[pygame.Rect],
+        one_way_rects: list[pygame.Rect],
+        dt: float,
+    ) -> None:
+        if not self.active:
+            self._update_dead(collision_rects, one_way_rects, dt)
+            return
+
+        self.jump_cooldown_remaining = max(0.0, self.jump_cooldown_remaining - dt)
+        if self.state == "hurt":
+            self.velocity.x *= max(0.0, 1.0 - 6.0 * dt)
+            self._move_physics(collision_rects, one_way_rects, dt)
+            if self.animator.update(dt):
+                self.state = "idle" if self.grounded else "jump_down"
+                self.animator.play(self.state, restart=True)
+            return
+
+        if self.state == "jump_start":
+            self.velocity.x = 0.0
+            self._move_physics(collision_rects, one_way_rects, dt)
+            if self.animator.update(dt):
+                self.velocity.x = self.facing * self.pending_jump_speed
+                self.velocity.y = -SLIME_JUMP_SPEED
+                self.grounded = False
+                self.state = "jump_up"
+                self.animator.play("jump_up", restart=True)
+            return
+
+        if self.state in {"jump_up", "jump_transition", "jump_down"}:
+            if self.state == "jump_up" and self.velocity.y >= -80:
+                self.state = "jump_transition"
+                self.animator.play("jump_transition", restart=True)
+            elif self.state == "jump_transition" and self.velocity.y > 100:
+                self.state = "jump_down"
+                self.animator.play("jump_down", restart=True)
+            landed = self._move_physics(collision_rects, one_way_rects, dt)
+            self.animator.update(dt)
+            if landed:
+                self.velocity.x = 0.0
+                self.state = "jump_land"
+                self.animator.play("jump_land", restart=True)
+            return
+
+        if self.state == "jump_land":
+            self.velocity.x = 0.0
+            self._move_physics(collision_rects, one_way_rects, dt)
+            if self.animator.update(dt):
+                self.state = "idle"
+                self.jump_cooldown_remaining = SLIME_JUMP_COOLDOWN
+                self.animator.play("idle", restart=True)
+            return
+
+        delta_x = player_rect.centerx - self.rect.centerx
+        if self.jump_cooldown_remaining <= 0.0:
+            if abs(delta_x) <= SLIME_DETECTION_RANGE:
+                self.facing = 1 if delta_x >= 0 else -1
+                self.pending_jump_speed = SLIME_CHASE_JUMP_SPEED
+            else:
+                if self.rect.left <= self.patrol_left:
+                    self.facing = 1
+                elif self.rect.right >= self.patrol_right:
+                    self.facing = -1
+                self.pending_jump_speed = SLIME_PATROL_JUMP_SPEED
+            self.state = "jump_start"
+            self.animator.play("jump_start", restart=True)
+        else:
+            self.state = "idle"
+            self.velocity.x = 0.0
+            self._move_physics(collision_rects, one_way_rects, dt)
+            self.animator.play("idle")
+            self.animator.update(dt)
+
+    @property
+    def active_attack_hitbox(self) -> pygame.Rect | None:
+        if not self.active:
+            return None
+        if self.state == "jump_down" and self.velocity.y > 100:
+            return self.rect.inflate(8, 6)
+        if self.state == "jump_land" and self.animator.frame_index <= 1:
+            return self.rect.inflate(14, 8)
+        return None
+
+
+def create_level_one_enemies() -> list[Enemy]:
+    """Create fixed encounters while keeping every patrol inside solid ground."""
+    return [
+        Toad((1040, GROUND_Y - TOAD_HEIGHT), (760, 1370)),
+        Slime((2120, GROUND_Y - SLIME_HEIGHT), (1700, 2770), "Blue"),
+        Toad((3600, GROUND_Y - TOAD_HEIGHT), (3160, 4120)),
+        Slime((4780, GROUND_Y - SLIME_HEIGHT), (4450, 5450), "Red"),
+        Slime((6320, GROUND_Y - SLIME_HEIGHT), (5850, 6920), "Blue"),
+        Toad((7800, GROUND_Y - TOAD_HEIGHT), (7300, 8300)),
+        Slime((8890, GROUND_Y - SLIME_HEIGHT), (8680, 9180), "Red"),
+    ]

@@ -17,6 +17,10 @@ from settings import (
     MAX_FALL_SPEED,
     MAX_HEALTH,
     PLAYER_HEIGHT,
+    PLAYER_HURT_DURATION,
+    PLAYER_HURT_KNOCKBACK_X,
+    PLAYER_HURT_KNOCKBACK_Y,
+    PLAYER_INVULNERABILITY_DURATION,
     PLAYER_SLIDE_HEIGHT,
     PLAYER_SPRITE_FOOT_OFFSET,
     PLAYER_WIDTH,
@@ -36,6 +40,7 @@ class PlayerState(str, Enum):
     FALLING = "FALLING"
     SLIDING = "SLIDING"
     ATTACKING = "ATTACKING"
+    HURT = "HURT"
 
 
 STATE_ANIMATIONS = {
@@ -46,6 +51,7 @@ STATE_ANIMATIONS = {
     PlayerState.FALLING: "jump",
     PlayerState.SLIDING: "slide",
     PlayerState.ATTACKING: "attack",
+    PlayerState.HURT: "idle",
 }
 
 
@@ -73,6 +79,8 @@ class Player(pygame.sprite.Sprite):
         self.attack_id = 0
         self.attack_time_remaining = 0.0
         self.attack_cooldown_remaining = 0.0
+        self.hurt_time_remaining = 0.0
+        self.invulnerability_remaining = 0.0
 
         self._jump_requested = False
         self._slide_requested = False
@@ -112,17 +120,27 @@ class Player(pygame.sprite.Sprite):
         self.attack_cooldown_remaining = max(
             0.0, self.attack_cooldown_remaining - dt
         )
+        self.hurt_time_remaining = max(0.0, self.hurt_time_remaining - dt)
+        self.invulnerability_remaining = max(
+            0.0, self.invulnerability_remaining - dt
+        )
 
         direction = int(keys[pygame.K_d] or keys[pygame.K_RIGHT]) - int(
             keys[pygame.K_a] or keys[pygame.K_LEFT]
         )
         sprinting = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
 
-        if self._attack_requested:
+        if self.hurt_time_remaining > 0.0:
+            self._attack_requested = False
+            self._jump_requested = False
+            self._slide_requested = False
+        elif self._attack_requested:
             self._try_start_attack()
         self._attack_requested = False
 
-        if self.attacking:
+        if self.hurt_time_remaining > 0.0:
+            self.velocity.x *= max(0.0, 1.0 - 7.0 * dt)
+        elif self.attacking:
             self.velocity.x = 0
             self._jump_requested = False
             self._slide_requested = False
@@ -131,7 +149,9 @@ class Player(pygame.sprite.Sprite):
                 self._try_start_slide()
             self._slide_requested = False
 
-        if self.attacking:
+        if self.hurt_time_remaining > 0.0:
+            pass
+        elif self.attacking:
             self.velocity.x = 0
         elif self.sliding:
             self.velocity.x = self.facing * SLIDE_SPEED
@@ -185,10 +205,38 @@ class Player(pygame.sprite.Sprite):
             if distance >= minimum_distance:
                 damage = tier_damage
         if damage:
-            self.take_damage(damage)
+            self.take_damage(damage, bypass_invulnerability=True)
 
-    def take_damage(self, amount: int) -> None:
+    def take_damage(
+        self,
+        amount: int,
+        *,
+        knockback_direction: int = 0,
+        bypass_invulnerability: bool = False,
+    ) -> bool:
+        if self.health <= 0:
+            return False
+        if self.invulnerability_remaining > 0.0 and not bypass_invulnerability:
+            return False
+
         self.health = max(0, self.health - amount)
+        if not bypass_invulnerability:
+            self.invulnerability_remaining = PLAYER_INVULNERABILITY_DURATION
+            self.hurt_time_remaining = PLAYER_HURT_DURATION
+            self.attacking = False
+            self.attack_time_remaining = 0.0
+            if self.sliding:
+                bottom = self.rect.bottom
+                self.rect.height = PLAYER_HEIGHT
+                self.rect.bottom = bottom
+                self.position.update(self.rect.topleft)
+                self.sliding = False
+                self.slide_time_remaining = 0.0
+            if knockback_direction:
+                self.velocity.x = knockback_direction * PLAYER_HURT_KNOCKBACK_X
+                self.velocity.y = -PLAYER_HURT_KNOCKBACK_Y
+                self.grounded = False
+        return True
 
     def respawn(self, position: pygame.Vector2, *, restore_health: bool = False) -> None:
         self.sliding = False
@@ -202,6 +250,8 @@ class Player(pygame.sprite.Sprite):
         self.slide_time_remaining = 0.0
         self.attack_time_remaining = 0.0
         self.attack_cooldown_remaining = 0.0
+        self.hurt_time_remaining = 0.0
+        self.invulnerability_remaining = PLAYER_INVULNERABILITY_DURATION
         self._fall_peak_y = None
         self.state = PlayerState.FALLING
         if restore_health:
@@ -317,7 +367,9 @@ class Player(pygame.sprite.Sprite):
                     self.grounded = True
 
     def _update_state(self, direction: int, sprinting: bool) -> None:
-        if self.attacking:
+        if self.hurt_time_remaining > 0.0:
+            self.state = PlayerState.HURT
+        elif self.attacking:
             self.state = PlayerState.ATTACKING
         elif self.sliding:
             self.state = PlayerState.SLIDING
@@ -354,6 +406,11 @@ class Player(pygame.sprite.Sprite):
     def draw(
         self, surface: pygame.Surface, camera_x: int = 0, camera_y: int = 0
     ) -> None:
+        if (
+            self.invulnerability_remaining > 0.0
+            and int(self.invulnerability_remaining * 18) % 2 == 0
+        ):
+            return
         image_rect = self.image.get_rect(
             midbottom=(
                 self.rect.centerx - camera_x,
@@ -361,4 +418,5 @@ class Player(pygame.sprite.Sprite):
             )
         )
         surface.blit(self.image, image_rect)
+
 

@@ -32,8 +32,11 @@ The `phase-1` branch currently contains:
 - A dungeon-entrance endpoint for Level 1
 - A summonable training dummy with hit reactions
 - Floating damage numbers for confirmed melee hits
+- Toad enemies with patrol, pursuit, melee, hurt, death, and respawn behavior
+- Red and blue Slimes with hopping movement and impact attacks
+- Player hit knockback and brief post-hit invulnerability
 
-The basic attack deals 25 damage to the training dummy. Its preview hit area remains visible in debug mode. Death frames are loaded and validated for a later gameplay state.
+The basic attack deals 25 damage to the training dummy and enemies. Toads take three hits and Slimes take two. Defeated enemies return after 30 seconds, while player death immediately resets every enemy encounter. Attack and hurt areas remain visible in debug mode.
 
 The route is structured for an eventual playtime of roughly three minutes once enemy encounters are added. Traversal is intentionally faster while the level contains no enemies.
 
