@@ -1,6 +1,6 @@
 """Shared configuration for the movement and animation prototype."""
 
-TITLE = "Blasphemy - Player Animation Prototype"
+TITLE = "Blasphemy - Ruined Village Prototype"
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FPS = 60
@@ -12,6 +12,17 @@ PLATFORM_TOP_COLOR = (125, 137, 166)
 TEXT_COLOR = (235, 238, 245)
 DEBUG_BACKGROUND_COLOR = (8, 10, 16, 190)
 HITBOX_COLOR = (74, 214, 122)
+
+# Level and camera
+LEVEL_WIDTH = 9600
+GROUND_Y = 650
+PIT_DEATH_Y = 930
+CAMERA_LEFT_BOUNDARY = 390
+CAMERA_RIGHT_BOUNDARY = 780
+PLATFORM_FILL_COLOR = (28, 34, 36)
+PLATFORM_EDGE_COLOR = (63, 73, 73)
+CHECKPOINT_COLOR = (212, 155, 69)
+EXIT_COLOR = (184, 198, 186)
 
 # Player collision box and sprite rendering
 PLAYER_WIDTH = 42
@@ -33,4 +44,9 @@ MAX_FALL_SPEED = 1100.0
 SLIDE_SPEED = 520.0
 SLIDE_DURATION = 0.50
 SLIDE_COOLDOWN = 0.30
+
+# Health and falling
+MAX_HEALTH = 100
+PIT_DAMAGE = 30
+FALL_DAMAGE_TIERS = ((240, 10), (400, 25), (600, 45))
 

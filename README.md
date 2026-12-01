@@ -13,9 +13,18 @@ The `phase-1` branch currently contains:
 - Variable animation frame counts loaded from numbered PNG files
 - A collision box independent of the 64x64 artwork
 - Platform, wall, floor, and ceiling collision
-- A temporary test arena and animation debug panel
+- A 9,600-pixel horizontally scrolling ruined-village level
+- Dead-zone camera movement with layered parallax scenery
+- Temporary grass-topped stone platforms and floating routes
+- Three checkpoints and pit respawning
+- Distance-based falling damage and a player health bar
+- A temporary Level 1 endpoint
 
 Attack and death frames are loaded and validated, but their gameplay states will be connected during the combat phase.
+
+The route is structured for an eventual playtime of roughly three minutes once enemy encounters are added. Traversal is intentionally faster while the level contains no enemies.
+
+Falling 240 pixels or more causes tiered landing damage. Falling below the level deducts 30 health and returns the warrior to the latest checkpoint. If health reaches zero, the checkpoint respawn restores it.
 
 ## Requirements
 

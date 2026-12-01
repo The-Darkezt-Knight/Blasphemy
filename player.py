@@ -6,9 +6,11 @@ import pygame
 
 from animation import AnimationController
 from settings import (
+    FALL_DAMAGE_TIERS,
     GRAVITY,
     JUMP_SPEED,
     MAX_FALL_SPEED,
+    MAX_HEALTH,
     PLAYER_HEIGHT,
     PLAYER_SLIDE_HEIGHT,
     PLAYER_SPRITE_FOOT_OFFSET,
@@ -52,6 +54,10 @@ class Player(pygame.sprite.Sprite):
         self.state = PlayerState.FALLING
         self.facing = 1
         self.grounded = False
+        self.max_health = MAX_HEALTH
+        self.health = MAX_HEALTH
+        self.last_fall_distance = 0
+        self._fall_peak_y: float | None = None
         self.sliding = False
         self.slide_time_remaining = 0.0
         self.slide_cooldown_remaining = 0.0
@@ -73,6 +79,13 @@ class Player(pygame.sprite.Sprite):
         collision_rects: list[pygame.Rect],
         dt: float,
     ) -> None:
+        was_grounded = self.grounded
+        if not was_grounded:
+            if self._fall_peak_y is None:
+                self._fall_peak_y = float(self.rect.bottom)
+            else:
+                self._fall_peak_y = min(self._fall_peak_y, float(self.rect.bottom))
+
         self.slide_cooldown_remaining = max(
             0.0, self.slide_cooldown_remaining - dt
         )
@@ -104,6 +117,12 @@ class Player(pygame.sprite.Sprite):
         self._move_horizontal(collision_rects, dt)
         self._move_vertical(collision_rects, dt)
 
+        if not self.grounded and was_grounded:
+            self._fall_peak_y = float(self.rect.bottom)
+        elif self.grounded and not was_grounded and self._fall_peak_y is not None:
+            self._apply_fall_damage(self.rect.bottom - self._fall_peak_y)
+            self._fall_peak_y = None
+
         if self.sliding:
             self.slide_time_remaining -= dt
             if not self.grounded:
@@ -119,6 +138,31 @@ class Player(pygame.sprite.Sprite):
         self.animator.play(STATE_ANIMATIONS[self.state])
         self.animator.update(dt)
         self.image = self.animator.frame(self.facing)
+
+    def _apply_fall_damage(self, distance: float) -> None:
+        self.last_fall_distance = max(0, round(distance))
+        damage = 0
+        for minimum_distance, tier_damage in FALL_DAMAGE_TIERS:
+            if distance >= minimum_distance:
+                damage = tier_damage
+        if damage:
+            self.take_damage(damage)
+
+    def take_damage(self, amount: int) -> None:
+        self.health = max(0, self.health - amount)
+
+    def respawn(self, position: pygame.Vector2, *, restore_health: bool = False) -> None:
+        self.sliding = False
+        self.rect.size = (PLAYER_WIDTH, PLAYER_HEIGHT)
+        self.rect.topleft = (round(position.x), round(position.y))
+        self.position.update(self.rect.topleft)
+        self.velocity.update(0, 0)
+        self.grounded = False
+        self.slide_time_remaining = 0.0
+        self._fall_peak_y = None
+        self.state = PlayerState.FALLING
+        if restore_health:
+            self.health = self.max_health
 
     def _try_start_slide(self) -> None:
         if self.sliding or not self.grounded or self.slide_cooldown_remaining > 0:
@@ -196,10 +240,10 @@ class Player(pygame.sprite.Sprite):
         else:
             self.state = PlayerState.WALKING
 
-    def draw(self, surface: pygame.Surface) -> None:
+    def draw(self, surface: pygame.Surface, camera_x: int = 0) -> None:
         image_rect = self.image.get_rect(
             midbottom=(
-                self.rect.centerx,
+                self.rect.centerx - camera_x,
                 self.rect.bottom + PLAYER_SPRITE_FOOT_OFFSET,
             )
         )

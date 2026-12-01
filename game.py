@@ -1,13 +1,16 @@
-"""Main application loop for the Blasphemy player prototype."""
+"""Main application loop for the ruined-village prototype."""
 
 import pygame
 
+from background import RuinedVillageBackground
+from camera import Camera
 from level import Level
 from player import Player
 from settings import (
-    BACKGROUND_COLOR,
     DEBUG_BACKGROUND_COLOR,
     FPS,
+    PIT_DAMAGE,
+    PIT_DEATH_Y,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
     TEXT_COLOR,
@@ -22,11 +25,14 @@ class Game:
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 27)
+        self.large_font = pygame.font.Font(None, 64)
         self.running = True
+        self.level_complete = False
 
+        self.background = RuinedVillageBackground()
         self.level = Level()
-        floor_top = self.level.platforms[0].top
-        self.player = Player((100, floor_top - 72))
+        self.player = Player(tuple(map(round, self.level.spawn_point)))
+        self.camera = Camera(self.level.world_width)
 
     def run(self) -> None:
         while self.running:
@@ -34,7 +40,6 @@ class Game:
             self._handle_events()
             self._update(dt)
             self._draw()
-
         pygame.quit()
 
     def _handle_events(self) -> None:
@@ -50,40 +55,80 @@ class Game:
                     self.player.request_slide()
 
     def _update(self, dt: float) -> None:
-        self.player.update(
-            pygame.key.get_pressed(), self.level.collision_rects, dt
-        )
+        if not self.level_complete:
+            self.player.update(
+                pygame.key.get_pressed(), self.level.collision_rects, dt
+            )
+            self.level.update_checkpoint(self.player.rect)
+            self._handle_falls_and_defeat()
+            self.level_complete = self.level.reached_exit(self.player.rect)
+        self.camera.update(self.player.rect)
+
+    def _handle_falls_and_defeat(self) -> None:
+        if self.player.rect.top > PIT_DEATH_Y:
+            self.player.take_damage(PIT_DAMAGE)
+            self.player.respawn(
+                self.level.respawn_point,
+                restore_health=self.player.health <= 0,
+            )
+        elif self.player.health <= 0:
+            self.player.respawn(self.level.respawn_point, restore_health=True)
 
     def _draw(self) -> None:
-        self.screen.fill(BACKGROUND_COLOR)
-        self.level.draw(self.screen)
-        self.player.draw(self.screen)
+        camera_x = self.camera.offset_x
+        self.background.draw(self.screen, camera_x)
+        self.level.draw(self.screen, camera_x)
+        self.player.draw(self.screen, camera_x)
+        self._draw_health_bar()
         self._draw_debug_panel()
+        if self.level_complete:
+            self._draw_level_complete()
         pygame.display.flip()
+
+    def _draw_health_bar(self) -> None:
+        x, y, width, height = SCREEN_WIDTH - 330, 28, 285, 28
+        pygame.draw.rect(
+            self.screen, (17, 18, 21), (x - 4, y - 4, width + 8, height + 8)
+        )
+        pygame.draw.rect(self.screen, (70, 34, 38), (x, y, width, height))
+        health_width = round(width * self.player.health / self.player.max_health)
+        pygame.draw.rect(self.screen, (177, 48, 57), (x, y, health_width, height))
+        label = self.font.render(
+            f"Health  {self.player.health}/{self.player.max_health}", True, TEXT_COLOR
+        )
+        self.screen.blit(label, (x + 9, y + 3))
 
     def _draw_debug_panel(self) -> None:
         lines = [
             f"State: {self.player.state.value}",
-            f"Animation: {self.player.animator.current_name}",
-            f"Frame: {int(self.player.animator.frame_position) + 1}/"
-            f"{self.player.animator.frame_count(self.player.animator.current_name)}",
-            f"Velocity: ({self.player.velocity.x:.0f}, {self.player.velocity.y:.0f})",
-            f"Grounded: {self.player.grounded}",
-            f"Slide cooldown: {self.player.slide_cooldown_remaining:.2f}s",
+            f"World X: {self.player.rect.centerx}/{self.level.world_width}",
+            f"Camera X: {self.camera.offset_x}",
+            f"Checkpoint: {self.level.active_checkpoint + 1}/{len(self.level.checkpoints)}",
+            f"Last fall: {self.player.last_fall_distance}px",
             f"FPS: {self.clock.get_fps():.0f}",
-            "Move: A/D or arrows | Sprint: Shift | Jump: Space",
-            "Slide: Ctrl | Quit: Esc",
+            "Move: A/D | Sprint: Shift | Jump: Space | Slide: Ctrl",
         ]
-
         rendered = [self.font.render(line, True, TEXT_COLOR) for line in lines]
         width = max(item.get_width() for item in rendered) + 24
         height = sum(item.get_height() for item in rendered) + 20
         panel = pygame.Surface((width, height), pygame.SRCALPHA)
         panel.fill(DEBUG_BACKGROUND_COLOR)
-
         y = 10
         for item in rendered:
             panel.blit(item, (12, y))
             y += item.get_height()
         self.screen.blit(panel, (16, 16))
+
+    def _draw_level_complete(self) -> None:
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((5, 7, 8, 165))
+        self.screen.blit(overlay, (0, 0))
+        title = self.large_font.render("LEVEL COMPLETE", True, TEXT_COLOR)
+        subtitle = self.font.render(
+            "The ruined village continues in the next development phase.",
+            True,
+            TEXT_COLOR,
+        )
+        self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
+        self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
 
