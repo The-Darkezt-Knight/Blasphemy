@@ -303,6 +303,7 @@ class Level:
             surface, self.back_decorations, camera_x, camera_y, ground_sink=10
         )
         self._draw_exit(surface, camera_x, camera_y)
+        self._draw_checkpoints(surface, camera_x, camera_y)
         for platform in self.ground_segments:
             if platform.colliderect(viewport):
                 self._draw_ground(surface, platform, camera_x, camera_y)
@@ -312,8 +313,6 @@ class Level:
         ):
             if platform.colliderect(viewport):
                 self._draw_floating(surface, platform, kind, camera_x, camera_y)
-
-        self._draw_checkpoints(surface, camera_x, camera_y)
 
     def draw_foreground(
         self,
