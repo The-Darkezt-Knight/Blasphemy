@@ -20,6 +20,8 @@ GRASS_SINK_DEPTH = 14
 GRASS_FOREGROUND_HEIGHT = 19
 GROUND_VISUAL_HEIGHT = 72
 FLOATING_VISUAL_HEIGHT = 82
+BACK_DECORATION_GROUND_SINK = 28
+FRONT_DECORATION_GROUND_SINK = 20
 CHECKPOINT_GLOW_DURATION = 0.65
 CHECKPOINT_DARKEN_TINT = (108, 111, 118, 255)
 CHECKPOINT_RENDER_SIZE = 384
@@ -300,10 +302,18 @@ class Level:
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int = 0) -> None:
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
         self._draw_decorations(
-            surface, self.back_decorations, camera_x, camera_y, ground_sink=10
+            surface,
+            self.back_decorations,
+            camera_x,
+            camera_y,
+            ground_sink=BACK_DECORATION_GROUND_SINK,
         )
         self._draw_decorations(
-            surface, self.front_decorations, camera_x, camera_y, ground_sink=7
+            surface,
+            self.front_decorations,
+            camera_x,
+            camera_y,
+            ground_sink=FRONT_DECORATION_GROUND_SINK,
         )
         self._draw_exit(surface, camera_x, camera_y)
         self._draw_checkpoints(surface, camera_x, camera_y)
