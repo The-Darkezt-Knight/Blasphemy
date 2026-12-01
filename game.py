@@ -4,6 +4,7 @@ import pygame
 
 from audio import AudioManager
 from background import RuinedVillageBackground
+from boss import KingSlime
 from camera import Camera
 from combat import resolve_player_melee_attack
 from dummy import TrainingDummy
@@ -41,12 +42,14 @@ class Game:
         self.damage_numbers: list[FloatingDamageNumber] = []
         self.damage_number_sequence = 0
         self.hitstop_remaining = 0.0
+        self.exit_prompt_remaining = 0.0
 
         self.background = RuinedVillageBackground()
         self.level = Level()
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.dummy = TrainingDummy()
         self.enemies = create_level_one_enemies()
+        self.boss = KingSlime()
         self.camera = Camera(self.level.world_width)
         self.audio = AudioManager()
         self.audio.start_level_music()
@@ -67,6 +70,10 @@ class Game:
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     self.running = False
+                elif event.key == pygame.K_F3:
+                    self.show_debug = not self.show_debug
+                elif self.boss.is_intro_active or self.level_complete:
+                    continue
                 elif event.key == pygame.K_SPACE:
                     self.player.request_jump()
                 elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL):
@@ -77,15 +84,33 @@ class Game:
                     self.dummy.toggle(
                         self.player.rect, self.player.facing, self.level.world_width
                     )
-                elif event.key == pygame.K_F3:
-                    self.show_debug = not self.show_debug
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            elif (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and event.button == 1
+                and not self.boss.is_intro_active
+                and not self.level_complete
+            ):
                 self.player.request_attack()
 
     def _update(self, dt: float) -> None:
         if self.hitstop_remaining > 0.0:
             self.hitstop_remaining = max(0.0, self.hitstop_remaining - dt)
             return
+        self.exit_prompt_remaining = max(0.0, self.exit_prompt_remaining - dt)
+
+        if self.boss.is_intro_active:
+            self.player.clear_requests()
+            self.boss.update(
+                self.player.rect,
+                self.level.collision_rects,
+                self.level.one_way_platforms,
+                self.level.ground_segments,
+                self.camera.offset_y,
+                dt,
+            )
+            self.camera.update(self.player.rect, dt)
+            return
+
         self.background.update(dt)
         if not self.level_complete:
             self.player.update(
@@ -96,58 +121,74 @@ class Game:
             )
             if self.player.just_attacked:
                 self.audio.play_sword_slash()
+
+            if self.boss.check_trigger(self.player.rect, self.camera.offset_y):
+                self.player.clear_requests()
+                self._disable_enemies()
+                return
+
             self.dummy.update(
                 self.level.collision_rects,
                 dt,
                 one_way_rects=self.level.one_way_platforms,
             )
-            for enemy in self.enemies:
-                enemy.update(
-                    self.player.rect,
-                    self.level.collision_rects,
-                    self.level.one_way_platforms,
-                    dt,
-                )
-            hits = resolve_player_melee_attack(
-                self.player, (self.dummy, *self.enemies)
+            enemies_enabled = not self.boss.is_fight_active and not self.boss.defeated
+            if enemies_enabled:
+                for enemy in self.enemies:
+                    enemy.update(
+                        self.player.rect,
+                        self.level.collision_rects,
+                        self.level.one_way_platforms,
+                        dt,
+                    )
+            self.boss.update(
+                self.player.rect,
+                self.level.collision_rects,
+                self.level.one_way_platforms,
+                self.level.ground_segments,
+                self.camera.offset_y,
+                dt,
             )
+
+            targets = (
+                (self.dummy, *self.enemies, self.boss)
+                if enemies_enabled
+                else (self.dummy, self.boss)
+            )
+            hits = resolve_player_melee_attack(self.player, targets)
             for hit in hits:
                 self._spawn_damage_number(hit.amount, hit.position)
             if hits:
                 self.hitstop_remaining = max(
                     self.hitstop_remaining, PLAYER_ATTACK_HITSTOP
                 )
-            for enemy in self.enemies:
-                attack_hitbox = enemy.active_attack_hitbox
-                if attack_hitbox is None or not attack_hitbox.colliderect(
-                    self.player.rect
-                ):
-                    continue
-                knockback_direction = (
-                    1 if self.player.rect.centerx >= enemy.rect.centerx else -1
-                )
-                if self.player.take_damage(
-                    enemy.damage,
-                    knockback_direction=knockback_direction,
-                ):
-                    self._spawn_damage_number(
-                        enemy.damage,
-                        pygame.Vector2(
-                            self.player.rect.centerx,
-                            self.player.rect.top,
-                        ),
-                        color=(225, 72, 72),
-                    )
-                    self.hitstop_remaining = max(
-                        self.hitstop_remaining, PLAYER_HURT_HITSTOP
-                    )
-            self._resolve_enemy_body_collisions()
+
+            if enemies_enabled:
+                for enemy in self.enemies:
+                    attack_hitbox = enemy.active_attack_hitbox
+                    if attack_hitbox is not None and attack_hitbox.colliderect(
+                        self.player.rect
+                    ):
+                        self._damage_player_from(enemy.rect, enemy.damage)
+                self._resolve_enemy_body_collisions()
+
+            boss_hitbox = self.boss.contact_hitbox
+            if boss_hitbox is not None and boss_hitbox.colliderect(self.player.rect):
+                self._damage_player_from(self.boss.rect, self.boss.damage)
+
             self.level.update_checkpoint(self.player.rect, dt)
             player_died = self._handle_falls_and_defeat()
             if player_died:
                 for enemy in self.enemies:
                     enemy.reset()
-            self.level_complete = self.level.reached_exit(self.player.rect)
+                if not self.boss.defeated:
+                    self.boss.reset()
+
+            if self.level.reached_exit(self.player.rect):
+                if self.boss.defeated:
+                    self.level_complete = True
+                else:
+                    self.exit_prompt_remaining = 1.6
         for damage_number in self.damage_numbers:
             damage_number.update(dt)
         self.damage_numbers = [
@@ -156,6 +197,31 @@ class Game:
             if damage_number.alive
         ]
         self.camera.update(self.player.rect, dt)
+
+    def _disable_enemies(self) -> None:
+        for enemy in self.enemies:
+            enemy.active = False
+            enemy.visible = False
+
+    def _damage_player_from(self, source_rect: pygame.Rect, amount: int) -> None:
+        knockback_direction = (
+            1 if self.player.rect.centerx >= source_rect.centerx else -1
+        )
+        if self.player.take_damage(
+            amount,
+            knockback_direction=knockback_direction,
+        ):
+            self._spawn_damage_number(
+                amount,
+                pygame.Vector2(
+                    self.player.rect.centerx,
+                    self.player.rect.top,
+                ),
+                color=(225, 72, 72),
+            )
+            self.hitstop_remaining = max(
+                self.hitstop_remaining, PLAYER_HURT_HITSTOP
+            )
 
     def _spawn_damage_number(
         self,
@@ -217,11 +283,13 @@ class Game:
         self.level.draw(self.screen, camera_x, camera_y)
         for enemy in self.enemies:
             enemy.draw(self.screen, camera_x, camera_y)
+        self.boss.draw(self.screen, camera_x, camera_y)
         self.dummy.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
         foreground_actors = (
             self.player.rect,
             *(enemy.rect for enemy in self.enemies if enemy.visible),
+            *((self.boss.rect,) if self.boss.visible else ()),
         )
         self.level.draw_foreground(
             self.screen,
@@ -238,6 +306,10 @@ class Game:
             self._draw_enemy_hitboxes(camera_x, camera_y)
             self._draw_attack_hitbox(camera_x, camera_y)
         self._draw_health_bar()
+        if self.boss.is_hud_visible:
+            self._draw_boss_health_bar()
+        if self.exit_prompt_remaining > 0.0 and not self.boss.defeated and not self.level_complete:
+            self._draw_exit_prompt()
         if self.show_debug:
             self._draw_debug_panel()
         if self.level_complete:
@@ -257,6 +329,34 @@ class Game:
         )
         self.screen.blit(label, (x + 9, y + 3))
 
+    def _draw_boss_health_bar(self) -> None:
+        width, height = 480, 24
+        x = (SCREEN_WIDTH - width) // 2
+        y = SCREEN_HEIGHT - 56
+        pygame.draw.rect(
+            self.screen, (17, 18, 21), (x - 4, y - 4, width + 8, height + 8)
+        )
+        pygame.draw.rect(self.screen, (34, 42, 68), (x, y, width, height))
+        health_width = round(width * self.boss.health / self.boss.max_health)
+        pygame.draw.rect(self.screen, (66, 135, 245), (x, y, health_width, height))
+        label = self.font.render(
+            f"King Slime  {self.boss.health}/{self.boss.max_health}",
+            True,
+            TEXT_COLOR,
+        )
+        self.screen.blit(label, label.get_rect(center=(SCREEN_WIDTH // 2, y - 16)))
+
+    def _draw_exit_prompt(self) -> None:
+        message = self.font.render(
+            "Defeat King Slime to unlock the exit!", True, TEXT_COLOR
+        )
+        box = message.get_rect(center=(SCREEN_WIDTH // 2, 86)).inflate(28, 16)
+        panel = pygame.Surface(box.size, pygame.SRCALPHA)
+        panel.fill((12, 14, 20, 205))
+        self.screen.blit(panel, box.topleft)
+        pygame.draw.rect(self.screen, (95, 130, 200), box, width=2)
+        self.screen.blit(message, message.get_rect(center=box.center))
+
     def _draw_debug_panel(self) -> None:
         lines = [
             f"State: {self.player.state.value}",
@@ -266,6 +366,7 @@ class Game:
             f"Checkpoint: {self.level.active_checkpoint + 1}/{len(self.level.checkpoints)}",
             f"Last fall: {self.player.last_fall_distance}px",
             f"Enemies active: {sum(enemy.active for enemy in self.enemies)}/{len(self.enemies)}",
+            f"King Slime: {self.boss.phase} ({self.boss.health}/{self.boss.max_health})",
             f"FPS: {self.clock.get_fps():.0f}",
             "Move: A/D | Sprint: Shift | Jump: Space | Slide: Ctrl",
             "Attack: J / Left Click | Dummy: C | Debug: F3",
@@ -321,6 +422,14 @@ class Game:
                     attack_hitbox.move(-camera_x, -camera_y),
                     width=2,
                 )
+
+        if self.boss.visible:
+            pygame.draw.rect(
+                self.screen,
+                (79, 155, 245),
+                self.boss.rect.move(-camera_x, -camera_y),
+                width=2,
+            )
 
     def _draw_level_complete(self) -> None:
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)

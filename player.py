@@ -98,6 +98,11 @@ class Player(pygame.sprite.Sprite):
     def request_attack(self) -> None:
         self._attack_requested = True
 
+    def clear_requests(self) -> None:
+        self._jump_requested = False
+        self._slide_requested = False
+        self._attack_requested = False
+
     def update(
         self,
         keys: pygame.key.ScancodeWrapper,
