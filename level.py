@@ -302,6 +302,9 @@ class Level:
         self._draw_decorations(
             surface, self.back_decorations, camera_x, camera_y, ground_sink=10
         )
+        self._draw_decorations(
+            surface, self.front_decorations, camera_x, camera_y, ground_sink=7
+        )
         self._draw_exit(surface, camera_x, camera_y)
         self._draw_checkpoints(surface, camera_x, camera_y)
         for platform in self.ground_segments:
@@ -347,10 +350,6 @@ class Level:
                     camera_y,
                     foreground_only=not player_is_behind,
                 )
-
-        self._draw_decorations(
-            surface, self.front_decorations, camera_x, camera_y, ground_sink=7
-        )
 
     @staticmethod
     def _draw_decorations(
