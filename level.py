@@ -45,22 +45,22 @@ FLOATING_PLATFORM_LAYOUT = [
     (640, 530, "medium"),
     (1000, 465, "medium"),
     (1490, 555, "single"),
-    (2020, 520, "large"),
-    (2500, 390, "medium"),
-    (2985, 475, "single"),
-    (3450, 510, "medium"),
-    (3850, 355, "medium"),
-    (4265, 460, "single"),
-    (4750, 500, "large"),
-    (5250, 390, "medium"),
-    (5685, 475, "single"),
-    (6100, 505, "medium"),
-    (6600, 360, "medium"),
-    (7110, 470, "single"),
-    (7580, 500, "large"),
-    (8070, 375, "medium"),
-    (8530, 470, "single"),
-    (8920, 500, "medium"),
+    (2020, 540, "large"),
+    (2500, 445, "medium"),
+    (2985, 500, "single"),
+    (3450, 530, "medium"),
+    (3850, 435, "medium"),
+    (4265, 490, "single"),
+    (4750, 525, "large"),
+    (5250, 430, "medium"),
+    (5685, 500, "single"),
+    (6100, 530, "medium"),
+    (6520, 470, "medium"),
+    (7110, 495, "single"),
+    (7580, 525, "large"),
+    (8070, 430, "medium"),
+    (8530, 495, "single"),
+    (8920, 525, "medium"),
 ]
 
 
@@ -159,9 +159,13 @@ class Level:
         self._draw_exit(surface, camera_x, camera_y)
 
     def draw_foreground(
-        self, surface: pygame.Surface, camera_x: int, camera_y: int = 0
+        self,
+        surface: pygame.Surface,
+        camera_x: int,
+        camera_y: int = 0,
+        player_rect: pygame.Rect | None = None,
     ) -> None:
-        """Draw grass tips over the warrior's feet to create visual depth."""
+        """Place grass over grounded feet and hide upward platform traversal."""
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
         for platform in self.ground_segments:
             if platform.colliderect(viewport):
@@ -173,13 +177,19 @@ class Level:
             FLOATING_PLATFORM_LAYOUT, self.floating_platforms
         ):
             if platform.colliderect(viewport):
+                player_is_behind = bool(
+                    player_rect
+                    and player_rect.right > platform.left
+                    and player_rect.left < platform.right
+                    and player_rect.bottom > platform.top
+                )
                 self._draw_floating(
                     surface,
                     platform,
                     kind,
                     camera_x,
                     camera_y,
-                    foreground_only=True,
+                    foreground_only=not player_is_behind,
                 )
 
     def _draw_ground(

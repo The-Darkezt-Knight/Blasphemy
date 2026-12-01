@@ -85,7 +85,9 @@ class Game:
         self.background.draw(self.screen, camera_x, camera_y)
         self.level.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
-        self.level.draw_foreground(self.screen, camera_x, camera_y)
+        self.level.draw_foreground(
+            self.screen, camera_x, camera_y, player_rect=self.player.rect
+        )
         self._draw_health_bar()
         self._draw_debug_panel()
         if self.level_complete:
