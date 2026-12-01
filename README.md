@@ -18,6 +18,8 @@ The `phase-1` branch currently contains:
 - Platform, wall, floor, and ceiling collision
 - A 9,600-pixel horizontally scrolling ruined-village level
 - Dead-zone camera movement with layered parallax scenery
+- Slowly drifting clouds and a restrained ambient ash layer
+- Non-collidable stones and plants arranged across foreground and midground depth
 - Limited, smoothed vertical camera movement and vertical parallax
 - Grass-topped ground foundations
 - Single, medium, and large floating-platform artwork with separate collisions
@@ -64,4 +66,5 @@ py -3.13 main.py
 | Basic attack | `J` or Left Mouse Button |
 | Toggle debug panel and attack area | `F3` |
 | Quit | Escape |
+
 

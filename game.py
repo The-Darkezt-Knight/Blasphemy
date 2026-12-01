@@ -63,6 +63,7 @@ class Game:
                 self.player.request_attack()
 
     def _update(self, dt: float) -> None:
+        self.background.update(dt)
         if not self.level_complete:
             self.player.update(
                 pygame.key.get_pressed(),
@@ -164,4 +165,5 @@ class Game:
         )
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
+
 

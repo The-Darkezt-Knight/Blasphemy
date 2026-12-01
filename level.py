@@ -1,5 +1,6 @@
 """Level 1 geometry, checkpoints, and platform rendering."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pygame
@@ -20,6 +21,49 @@ GRASS_SINK_DEPTH = 14
 GRASS_FOREGROUND_HEIGHT = 19
 GROUND_VISUAL_HEIGHT = 72
 FLOATING_VISUAL_HEIGHT = 82
+
+
+@dataclass(frozen=True)
+class DecorationSpec:
+    asset: str
+    world_x: int
+    height: int
+    flip: bool = False
+
+
+BACK_DECORATION_SPECS = (
+    DecorationSpec("stone_1", 260, 118),
+    DecorationSpec("plant_3", 520, 72, True),
+    DecorationSpec("stone_2", 1760, 105, True),
+    DecorationSpec("plant_2", 2260, 60),
+    DecorationSpec("stone_3", 3150, 125),
+    DecorationSpec("plant_3", 4090, 66),
+    DecorationSpec("stone_1", 4510, 108, True),
+    DecorationSpec("plant_2", 5410, 62, True),
+    DecorationSpec("stone_2", 5860, 96),
+    DecorationSpec("plant_3", 6860, 70, True),
+    DecorationSpec("stone_3", 7360, 120, True),
+    DecorationSpec("plant_2", 8190, 58),
+    DecorationSpec("stone_1", 8720, 100),
+    DecorationSpec("plant_3", 9100, 62),
+)
+
+FRONT_DECORATION_SPECS = (
+    DecorationSpec("plant_1", 420, 34),
+    DecorationSpec("plant_4", 840, 44, True),
+    DecorationSpec("plant_1", 1330, 38, True),
+    DecorationSpec("plant_4", 1880, 40),
+    DecorationSpec("plant_1", 2740, 36),
+    DecorationSpec("plant_4", 3670, 38, True),
+    DecorationSpec("plant_1", 4580, 36),
+    DecorationSpec("plant_4", 5350, 42),
+    DecorationSpec("plant_1", 5960, 34, True),
+    DecorationSpec("plant_4", 6810, 40, True),
+    DecorationSpec("plant_1", 7420, 36),
+    DecorationSpec("plant_4", 8250, 42),
+    DecorationSpec("plant_1", 8780, 34, True),
+    DecorationSpec("plant_4", 9180, 38),
+)
 
 
 PLATFORM_SPECS = {
@@ -113,6 +157,27 @@ class Level:
             for kind, spec in PLATFORM_SPECS.items()
         }
 
+        decoration_names = {
+            spec.asset
+            for spec in BACK_DECORATION_SPECS + FRONT_DECORATION_SPECS
+        }
+        decoration_sources = {
+            name: self._load_cropped(root / f"{name}.png")
+            for name in decoration_names
+        }
+        self.back_decorations = self._build_decorations(
+            decoration_sources,
+            BACK_DECORATION_SPECS,
+            tint=(150, 163, 146),
+            opacity=215,
+        )
+        self.front_decorations = self._build_decorations(
+            decoration_sources,
+            FRONT_DECORATION_SPECS,
+            tint=(177, 190, 165),
+            opacity=235,
+        )
+
     @staticmethod
     def _load_to_height(path: Path, target_height: int) -> pygame.Surface:
         source = pygame.image.load(path).convert_alpha()
@@ -120,6 +185,31 @@ class Level:
         cropped = source.subsurface(visible_bounds).copy()
         target_width = round(cropped.get_width() * target_height / cropped.get_height())
         return pygame.transform.smoothscale(cropped, (target_width, target_height))
+
+    @staticmethod
+    def _load_cropped(path: Path) -> pygame.Surface:
+        source = pygame.image.load(path).convert_alpha()
+        visible_bounds = source.get_bounding_rect(min_alpha=4)
+        return source.subsurface(visible_bounds).copy()
+
+    @staticmethod
+    def _build_decorations(
+        sources: dict[str, pygame.Surface],
+        specs: tuple[DecorationSpec, ...],
+        *,
+        tint: tuple[int, int, int],
+        opacity: int,
+    ) -> list[tuple[pygame.Surface, int]]:
+        decorations = []
+        for spec in specs:
+            source = sources[spec.asset]
+            width = round(source.get_width() * spec.height / source.get_height())
+            image = pygame.transform.smoothscale(source, (width, spec.height))
+            if spec.flip:
+                image = pygame.transform.flip(image, True, False)
+            image.fill((*tint, opacity), special_flags=pygame.BLEND_RGBA_MULT)
+            decorations.append((image, spec.world_x))
+        return decorations
 
     @property
     def collision_rects(self) -> list[pygame.Rect]:
@@ -145,6 +235,9 @@ class Level:
 
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int = 0) -> None:
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
+        self._draw_decorations(
+            surface, self.back_decorations, camera_x, camera_y, ground_sink=7
+        )
         for platform in self.ground_segments:
             if platform.colliderect(viewport):
                 self._draw_ground(surface, platform, camera_x, camera_y)
@@ -191,6 +284,29 @@ class Level:
                     camera_y,
                     foreground_only=not player_is_behind,
                 )
+
+        self._draw_decorations(
+            surface, self.front_decorations, camera_x, camera_y, ground_sink=5
+        )
+
+    @staticmethod
+    def _draw_decorations(
+        surface: pygame.Surface,
+        decorations: list[tuple[pygame.Surface, int]],
+        camera_x: int,
+        camera_y: int,
+        *,
+        ground_sink: int,
+    ) -> None:
+        for image, world_x in decorations:
+            image_rect = image.get_rect(
+                midbottom=(
+                    world_x - camera_x,
+                    GROUND_Y - camera_y + ground_sink,
+                )
+            )
+            if image_rect.right >= 0 and image_rect.left <= SCREEN_WIDTH:
+                surface.blit(image, image_rect)
 
     def _draw_ground(
         self,
@@ -297,4 +413,5 @@ class Level:
         pygame.draw.rect(surface, EXIT_COLOR, rect, width=5, border_radius=28)
         inner = rect.inflate(-30, -28)
         pygame.draw.rect(surface, (19, 23, 25), inner, border_radius=20)
+
 
