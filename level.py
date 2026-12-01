@@ -16,24 +16,27 @@ from settings import (
 )
 
 
+GRASS_SINK_DEPTH = 14
+GRASS_FOREGROUND_HEIGHT = 19
+GROUND_VISUAL_HEIGHT = 72
+FLOATING_VISUAL_HEIGHT = 82
+
+
 PLATFORM_SPECS = {
     "single": {
         "file": "floating_platform_single.png",
-        "collision_width": 110,
+        "collision_width": 70,
         "collision_height": 22,
-        "visual_width": 135,
     },
     "medium": {
         "file": "floating_platform_medium.png",
-        "collision_width": 240,
-        "collision_height": 24,
-        "visual_width": 260,
+        "collision_width": 170,
+        "collision_height": 22,
     },
     "large": {
         "file": "floating_platform_large.png",
-        "collision_width": 340,
-        "collision_height": 26,
-        "visual_width": 360,
+        "collision_width": 330,
+        "collision_height": 24,
     },
 }
 
@@ -41,22 +44,22 @@ PLATFORM_SPECS = {
 FLOATING_PLATFORM_LAYOUT = [
     (620, 535, "medium"),
     (1080, 430, "medium"),
-    (1495, 555, "single"),
+    (1520, 500, "single"),
     (2020, 520, "large"),
     (2500, 390, "medium"),
-    (2920, 545, "single"),
+    (2985, 475, "single"),
     (3450, 510, "medium"),
     (3850, 355, "medium"),
-    (4245, 540, "single"),
+    (4265, 460, "single"),
     (4750, 500, "large"),
     (5250, 390, "medium"),
-    (5620, 550, "single"),
+    (5685, 475, "single"),
     (6100, 505, "medium"),
     (6600, 360, "medium"),
-    (7070, 545, "single"),
+    (7110, 470, "single"),
     (7580, 500, "large"),
     (8070, 375, "medium"),
-    (8500, 545, "single"),
+    (8530, 470, "single"),
     (8920, 500, "medium"),
 ]
 
@@ -101,25 +104,22 @@ class Level:
         self.exit_rect = pygame.Rect(9360, GROUND_Y - 150, 100, 150)
 
         root = Path("animations") / "level 1 assets"
-        tile_names = ("Grass Pack 1.png", "Grass Block 2.png", "Grass Block 3.png")
-        self.grass_tiles = [
-            pygame.transform.scale(
-                pygame.image.load(root / name).convert_alpha(), (48, 48)
-            )
-            for name in tile_names
-        ]
+        self.ground_image = self._load_to_height(
+            root / "ground.png", GROUND_VISUAL_HEIGHT
+        )
         self.floating_images = {
-            kind: self._load_platform_image(root, spec)
+            kind: self._load_to_height(
+                root / str(spec["file"]), FLOATING_VISUAL_HEIGHT
+            )
             for kind, spec in PLATFORM_SPECS.items()
         }
 
     @staticmethod
-    def _load_platform_image(root: Path, spec: dict[str, object]) -> pygame.Surface:
-        source = pygame.image.load(root / str(spec["file"])).convert_alpha()
+    def _load_to_height(path: Path, target_height: int) -> pygame.Surface:
+        source = pygame.image.load(path).convert_alpha()
         visible_bounds = source.get_bounding_rect(min_alpha=4)
         cropped = source.subsurface(visible_bounds).copy()
-        target_width = int(spec["visual_width"])
-        target_height = round(cropped.get_height() * target_width / cropped.get_width())
+        target_width = round(cropped.get_width() * target_height / cropped.get_height())
         return pygame.transform.smoothscale(cropped, (target_width, target_height))
 
     @property
@@ -140,11 +140,11 @@ class Level:
 
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int = 0) -> None:
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
-        for index, platform in enumerate(self.ground_segments):
+        for platform in self.ground_segments:
             if platform.colliderect(viewport):
-                self._draw_ground(surface, platform, camera_x, camera_y, index)
+                self._draw_ground(surface, platform, camera_x, camera_y)
 
-        for (x, y, kind), platform in zip(
+        for (_, _, kind), platform in zip(
             FLOATING_PLATFORM_LAYOUT, self.floating_platforms
         ):
             if platform.colliderect(viewport):
@@ -153,13 +153,36 @@ class Level:
         self._draw_checkpoints(surface, camera_x, camera_y)
         self._draw_exit(surface, camera_x, camera_y)
 
+    def draw_foreground(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int = 0
+    ) -> None:
+        """Draw grass tips over the warrior's feet to create visual depth."""
+        viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
+        for platform in self.ground_segments:
+            if platform.colliderect(viewport):
+                self._draw_ground_art(
+                    surface, platform, camera_x, camera_y, foreground_only=True
+                )
+
+        for (_, _, kind), platform in zip(
+            FLOATING_PLATFORM_LAYOUT, self.floating_platforms
+        ):
+            if platform.colliderect(viewport):
+                self._draw_floating(
+                    surface,
+                    platform,
+                    kind,
+                    camera_x,
+                    camera_y,
+                    foreground_only=True,
+                )
+
     def _draw_ground(
         self,
         surface: pygame.Surface,
         platform: pygame.Rect,
         camera_x: int,
         camera_y: int,
-        platform_index: int,
     ) -> None:
         screen_rect = platform.move(-camera_x, -camera_y)
         pygame.draw.rect(surface, PLATFORM_FILL_COLOR, screen_rect)
@@ -170,15 +193,37 @@ class Level:
             screen_rect.topright,
             width=4,
         )
-        first_tile_x = (platform.left // 48) * 48
-        for world_x in range(first_tile_x, platform.right, 48):
-            screen_x = world_x - camera_x
-            if -48 < screen_x < SCREEN_WIDTH:
-                tile_index = (world_x // 48 + platform_index) % len(self.grass_tiles)
-                surface.blit(
-                    self.grass_tiles[tile_index],
-                    (screen_x, platform.top - camera_y - 2),
-                )
+        self._draw_ground_art(surface, platform, camera_x, camera_y)
+
+    def _draw_ground_art(
+        self,
+        surface: pygame.Surface,
+        platform: pygame.Rect,
+        camera_x: int,
+        camera_y: int,
+        *,
+        foreground_only: bool = False,
+    ) -> None:
+        image = self.ground_image
+        left = platform.left - camera_x
+        top = platform.top - camera_y - GRASS_SINK_DEPTH
+        clip = pygame.Rect(left, top, platform.width, image.get_height())
+        previous_clip = surface.get_clip()
+        surface.set_clip(clip.clip(surface.get_rect()))
+
+        area = None
+        if foreground_only:
+            area = pygame.Rect(
+                0,
+                0,
+                image.get_width(),
+                min(GRASS_FOREGROUND_HEIGHT, image.get_height()),
+            )
+        x = left
+        while x < left + platform.width:
+            surface.blit(image, (x, top), area)
+            x += image.get_width()
+        surface.set_clip(previous_clip)
 
     def _draw_floating(
         self,
@@ -187,12 +232,25 @@ class Level:
         kind: str,
         camera_x: int,
         camera_y: int,
+        *,
+        foreground_only: bool = False,
     ) -> None:
         image = self.floating_images[kind]
         image_rect = image.get_rect(
-            midtop=(platform.centerx - camera_x, platform.top - camera_y)
+            midtop=(
+                platform.centerx - camera_x,
+                platform.top - camera_y - GRASS_SINK_DEPTH,
+            )
         )
-        surface.blit(image, image_rect)
+        area = None
+        if foreground_only:
+            area = pygame.Rect(
+                0,
+                0,
+                image.get_width(),
+                min(GRASS_FOREGROUND_HEIGHT, image.get_height()),
+            )
+        surface.blit(image, image_rect, area)
 
     def _draw_checkpoints(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
