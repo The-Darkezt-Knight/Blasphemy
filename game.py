@@ -57,7 +57,10 @@ class Game:
     def _update(self, dt: float) -> None:
         if not self.level_complete:
             self.player.update(
-                pygame.key.get_pressed(), self.level.collision_rects, dt
+                pygame.key.get_pressed(),
+                self.level.collision_rects,
+                dt,
+                one_way_rects=self.level.one_way_platforms,
             )
             self.level.update_checkpoint(self.player.rect)
             self._handle_falls_and_defeat()

@@ -42,9 +42,9 @@ PLATFORM_SPECS = {
 
 
 FLOATING_PLATFORM_LAYOUT = [
-    (620, 535, "medium"),
-    (1080, 430, "medium"),
-    (1520, 500, "single"),
+    (640, 530, "medium"),
+    (1000, 465, "medium"),
+    (1490, 555, "single"),
     (2020, 520, "large"),
     (2500, 390, "medium"),
     (2985, 475, "single"),
@@ -87,7 +87,6 @@ class Level:
             )
             for x, y, kind in FLOATING_PLATFORM_LAYOUT
         ]
-        self.platforms = self.ground_segments + self.floating_platforms
         self.boundaries = [
             pygame.Rect(-40, 0, 40, SCREEN_HEIGHT),
             pygame.Rect(LEVEL_WIDTH, 0, 40, SCREEN_HEIGHT),
@@ -124,7 +123,13 @@ class Level:
 
     @property
     def collision_rects(self) -> list[pygame.Rect]:
-        return self.platforms + self.boundaries
+        """Solid geometry that blocks movement from every direction."""
+        return self.ground_segments + self.boundaries
+
+    @property
+    def one_way_platforms(self) -> list[pygame.Rect]:
+        """Floating platforms that only catch a player falling onto their top."""
+        return self.floating_platforms
 
     @property
     def respawn_point(self) -> pygame.Vector2:

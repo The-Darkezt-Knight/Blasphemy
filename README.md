@@ -19,6 +19,7 @@ The `phase-1` branch currently contains:
 - Grass-topped ground foundations
 - Single, medium, and large floating-platform artwork with separate collisions
 - Uniform floating-platform thickness with airborne single stepping stones
+- One-way floating platforms that can be jumped through from below
 - `ground.png` scenery with grass foreground overlap around the warrior's feet
 - Three checkpoints and pit respawning
 - Distance-based falling damage and a player health bar

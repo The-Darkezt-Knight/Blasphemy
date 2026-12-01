@@ -78,7 +78,10 @@ class Player(pygame.sprite.Sprite):
         keys: pygame.key.ScancodeWrapper,
         collision_rects: list[pygame.Rect],
         dt: float,
+        *,
+        one_way_rects: list[pygame.Rect] | None = None,
     ) -> None:
+        one_way_rects = one_way_rects or []
         was_grounded = self.grounded
         if not was_grounded:
             if self._fall_peak_y is None:
@@ -115,7 +118,7 @@ class Player(pygame.sprite.Sprite):
 
         self.velocity.y = min(self.velocity.y + GRAVITY * dt, MAX_FALL_SPEED)
         self._move_horizontal(collision_rects, dt)
-        self._move_vertical(collision_rects, dt)
+        self._move_vertical(collision_rects, one_way_rects, dt)
 
         if not self.grounded and was_grounded:
             self._fall_peak_y = float(self.rect.bottom)
@@ -210,9 +213,17 @@ class Player(pygame.sprite.Sprite):
             self.position.x = self.rect.x
             self.velocity.x = 0
 
-    def _move_vertical(self, collision_rects: list[pygame.Rect], dt: float) -> None:
+    def _move_vertical(
+        self,
+        collision_rects: list[pygame.Rect],
+        one_way_rects: list[pygame.Rect],
+        dt: float,
+    ) -> None:
+        previous_bottom = self.rect.bottom
+        vertical_velocity = self.velocity.y
         self.position.y += self.velocity.y * dt
         self.rect.y = round(self.position.y)
+        intended_bottom = self.rect.bottom
         self.grounded = False
 
         for obstacle in collision_rects:
@@ -225,6 +236,25 @@ class Player(pygame.sprite.Sprite):
                 self.rect.top = obstacle.bottom
             self.velocity.y = 0
             self.position.y = self.rect.y
+
+        # Floating platforms are one-way: ignore them while rising or moving
+        # sideways through them, but catch the player when their feet cross a
+        # platform top while falling.
+        if vertical_velocity >= 0:
+            landing_tops = [
+                platform.top
+                for platform in one_way_rects
+                if previous_bottom <= platform.top <= intended_bottom
+                and self.rect.right > platform.left
+                and self.rect.left < platform.right
+            ]
+            if landing_tops:
+                landing_top = min(landing_tops)
+                if not self.grounded or landing_top < self.rect.bottom:
+                    self.rect.bottom = landing_top
+                    self.position.y = self.rect.y
+                    self.velocity.y = 0
+                    self.grounded = True
 
     def _update_state(self, direction: int, sprinting: bool) -> None:
         if self.sliding:
