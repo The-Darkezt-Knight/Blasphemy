@@ -1,13 +1,12 @@
 """Level 1 geometry, checkpoints, and platform rendering."""
 
 from dataclasses import dataclass
+import math
 from pathlib import Path
 
 import pygame
 
 from settings import (
-    CHECKPOINT_COLOR,
-    EXIT_COLOR,
     GROUND_Y,
     LEVEL_WIDTH,
     PLATFORM_EDGE_COLOR,
@@ -21,6 +20,14 @@ GRASS_SINK_DEPTH = 14
 GRASS_FOREGROUND_HEIGHT = 19
 GROUND_VISUAL_HEIGHT = 72
 FLOATING_VISUAL_HEIGHT = 82
+CHECKPOINT_GLOW_DURATION = 0.65
+CHECKPOINT_DARKEN_TINT = (108, 111, 118, 255)
+CHECKPOINT_TRIGGER_WIDTH = 96
+CHECKPOINT_TRIGGER_HEIGHT = 140
+EXIT_VISUAL_HEIGHT = 360
+EXIT_DOORWAY_WIDTH = 110
+EXIT_DOORWAY_HEIGHT = 170
+EXIT_DOORWAY_CENTER_RATIO = 0.34
 
 
 @dataclass(frozen=True)
@@ -144,7 +151,8 @@ class Level:
             pygame.Vector2(6100, GROUND_Y - 72),
         ]
         self.active_checkpoint = 0
-        self.exit_rect = pygame.Rect(9360, GROUND_Y - 150, 100, 150)
+        self.checkpoint_glow_index: int | None = None
+        self.checkpoint_glow_remaining = 0.0
 
         root = Path("animations") / "level 1 assets"
         self.ground_image = self._load_to_height(
@@ -156,6 +164,33 @@ class Level:
             )
             for kind, spec in PLATFORM_SPECS.items()
         }
+        checkpoint_root = Path("animations") / "checkpoint"
+        self.checkpoint_images = [
+            pygame.image.load(checkpoint_root / f"checkpoint_{index}.png").convert_alpha()
+            for index in (1, 2)
+        ]
+        self.dark_checkpoint_images = []
+        for image in self.checkpoint_images:
+            darkened = image.copy()
+            darkened.fill(CHECKPOINT_DARKEN_TINT, special_flags=pygame.BLEND_RGBA_MULT)
+            self.dark_checkpoint_images.append(darkened)
+
+        self.exit_image = self._load_to_height(
+            root / "level_1_exit.png", EXIT_VISUAL_HEIGHT
+        )
+        self.exit_image_rect = self.exit_image.get_rect(
+            bottomright=(LEVEL_WIDTH, GROUND_Y + GRASS_SINK_DEPTH)
+        )
+        doorway_center_x = round(
+            self.exit_image_rect.left
+            + self.exit_image_rect.width * EXIT_DOORWAY_CENTER_RATIO
+        )
+        self.exit_rect = pygame.Rect(
+            doorway_center_x - EXIT_DOORWAY_WIDTH // 2,
+            GROUND_Y - EXIT_DOORWAY_HEIGHT,
+            EXIT_DOORWAY_WIDTH,
+            EXIT_DOORWAY_HEIGHT,
+        )
 
         decoration_names = {
             spec.asset
@@ -225,10 +260,29 @@ class Level:
     def respawn_point(self) -> pygame.Vector2:
         return self.checkpoints[self.active_checkpoint].copy()
 
-    def update_checkpoint(self, player_rect: pygame.Rect) -> None:
-        for index, checkpoint in enumerate(self.checkpoints):
-            if index > self.active_checkpoint and player_rect.centerx >= checkpoint.x:
+    def update_checkpoint(self, player_rect: pygame.Rect, dt: float) -> None:
+        """Activate a relic when the player enters its nearby world-space trigger."""
+        if self.checkpoint_glow_remaining > 0.0:
+            self.checkpoint_glow_remaining = max(
+                0.0, self.checkpoint_glow_remaining - dt
+            )
+            if self.checkpoint_glow_remaining == 0.0:
+                self.checkpoint_glow_index = None
+
+        for index, checkpoint in enumerate(self.checkpoints[1:], start=1):
+            if index <= self.active_checkpoint:
+                continue
+            trigger = pygame.Rect(
+                round(checkpoint.x) - CHECKPOINT_TRIGGER_WIDTH // 2,
+                GROUND_Y - CHECKPOINT_TRIGGER_HEIGHT,
+                CHECKPOINT_TRIGGER_WIDTH,
+                CHECKPOINT_TRIGGER_HEIGHT,
+            )
+            if player_rect.colliderect(trigger):
                 self.active_checkpoint = index
+                self.checkpoint_glow_index = index
+                self.checkpoint_glow_remaining = CHECKPOINT_GLOW_DURATION
+                break
 
     def reached_exit(self, player_rect: pygame.Rect) -> bool:
         return player_rect.colliderect(self.exit_rect)
@@ -238,6 +292,7 @@ class Level:
         self._draw_decorations(
             surface, self.back_decorations, camera_x, camera_y, ground_sink=10
         )
+        self._draw_exit(surface, camera_x, camera_y)
         for platform in self.ground_segments:
             if platform.colliderect(viewport):
                 self._draw_ground(surface, platform, camera_x, camera_y)
@@ -249,7 +304,6 @@ class Level:
                 self._draw_floating(surface, platform, kind, camera_x, camera_y)
 
         self._draw_checkpoints(surface, camera_x, camera_y)
-        self._draw_exit(surface, camera_x, camera_y)
 
     def draw_foreground(
         self,
@@ -387,31 +441,50 @@ class Level:
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
         for index, checkpoint in enumerate(self.checkpoints[1:], start=1):
-            x = round(checkpoint.x - camera_x)
-            if -50 < x < SCREEN_WIDTH + 50:
-                color = (
-                    CHECKPOINT_COLOR
-                    if index <= self.active_checkpoint
-                    else (92, 92, 87)
+            image_index = index - 1
+            image = (
+                self.checkpoint_images[image_index]
+                if index <= self.active_checkpoint
+                else self.dark_checkpoint_images[image_index]
+            )
+            image_rect = image.get_rect(
+                midbottom=(
+                    round(checkpoint.x - camera_x),
+                    GROUND_Y - camera_y + GRASS_SINK_DEPTH,
                 )
-                ground_y = GROUND_Y - camera_y
-                pygame.draw.line(surface, color, (x, ground_y), (x, ground_y - 92), 5)
-                pygame.draw.polygon(
-                    surface,
-                    color,
-                    (
-                        (x + 3, ground_y - 90),
-                        (x + 48, ground_y - 73),
-                        (x + 3, ground_y - 56),
-                    ),
-                )
+            )
+            if image_rect.right < 0 or image_rect.left > SCREEN_WIDTH:
+                continue
+
+            if (
+                self.checkpoint_glow_index == index
+                and self.checkpoint_glow_remaining > 0.0
+            ):
+                elapsed = CHECKPOINT_GLOW_DURATION - self.checkpoint_glow_remaining
+                pulse = math.sin(math.pi * elapsed / CHECKPOINT_GLOW_DURATION)
+                glow_alpha = round(95 * max(0.0, pulse))
+                glow = image.copy()
+                glow.fill((42, 33, 10, 0), special_flags=pygame.BLEND_RGBA_ADD)
+                glow.set_alpha(glow_alpha)
+                for offset_x, offset_y in (
+                    (-3, 0),
+                    (3, 0),
+                    (0, -3),
+                    (0, 3),
+                    (-2, -2),
+                    (2, -2),
+                    (-2, 2),
+                    (2, 2),
+                ):
+                    surface.blit(glow, image_rect.move(offset_x, offset_y))
+
+            surface.blit(image, image_rect)
 
     def _draw_exit(self, surface: pygame.Surface, camera_x: int, camera_y: int) -> None:
-        rect = self.exit_rect.move(-camera_x, -camera_y)
-        if rect.right < 0 or rect.left > SCREEN_WIDTH:
+        image_rect = self.exit_image_rect.move(-camera_x, -camera_y)
+        if image_rect.right < 0 or image_rect.left > SCREEN_WIDTH:
             return
-        pygame.draw.rect(surface, EXIT_COLOR, rect, width=5, border_radius=28)
-        inner = rect.inflate(-30, -28)
-        pygame.draw.rect(surface, (19, 23, 25), inner, border_radius=20)
+        surface.blit(self.exit_image, image_rect)
+
 
 

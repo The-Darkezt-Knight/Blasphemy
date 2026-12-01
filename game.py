@@ -7,6 +7,7 @@ from background import RuinedVillageBackground
 from camera import Camera
 from combat import resolve_player_melee_attack
 from dummy import TrainingDummy
+from effects import FloatingDamageNumber
 from level import Level
 from player import Player
 from settings import (
@@ -29,10 +30,13 @@ class Game:
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 27)
+        self.damage_font = pygame.font.Font(None, 36)
         self.large_font = pygame.font.Font(None, 64)
         self.running = True
         self.level_complete = False
         self.show_debug = False
+        self.damage_numbers: list[FloatingDamageNumber] = []
+        self.damage_number_sequence = 0
 
         self.background = RuinedVillageBackground()
         self.level = Level()
@@ -89,10 +93,29 @@ class Game:
                 dt,
                 one_way_rects=self.level.one_way_platforms,
             )
-            resolve_player_melee_attack(self.player, (self.dummy,))
-            self.level.update_checkpoint(self.player.rect)
+            hits = resolve_player_melee_attack(self.player, (self.dummy,))
+            for hit in hits:
+                horizontal_offsets = (-12, 0, 12)
+                offset_x = horizontal_offsets[
+                    self.damage_number_sequence % len(horizontal_offsets)
+                ]
+                self.damage_number_sequence += 1
+                self.damage_numbers.append(
+                    FloatingDamageNumber(
+                        hit.amount,
+                        hit.position + pygame.Vector2(offset_x, -8),
+                    )
+                )
+            self.level.update_checkpoint(self.player.rect, dt)
             self._handle_falls_and_defeat()
             self.level_complete = self.level.reached_exit(self.player.rect)
+        for damage_number in self.damage_numbers:
+            damage_number.update(dt)
+        self.damage_numbers = [
+            damage_number
+            for damage_number in self.damage_numbers
+            if damage_number.alive
+        ]
         self.camera.update(self.player.rect, dt)
 
     def _handle_falls_and_defeat(self) -> None:
@@ -117,6 +140,10 @@ class Game:
         self.level.draw_foreground(
             self.screen, camera_x, camera_y, player_rect=self.player.rect
         )
+        for damage_number in self.damage_numbers:
+            damage_number.draw(
+                self.screen, self.damage_font, camera_x, camera_y
+            )
         if self.show_debug:
             self._draw_dummy_hurtbox(camera_x, camera_y)
             self._draw_attack_hitbox(camera_x, camera_y)
@@ -197,5 +224,6 @@ class Game:
         )
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
+
 
 

@@ -1,6 +1,7 @@
 """Melee combat hit detection and damage application."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 import pygame
@@ -17,19 +18,35 @@ class DamageTarget(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class DamageHit:
+    """A confirmed hit with enough information to drive visual feedback."""
+
+    target: DamageTarget
+    amount: int
+    position: pygame.Vector2
+
+
 def resolve_player_melee_attack(
     player: Player,
     targets: Sequence[DamageTarget],
     damage: int = ATTACK_DAMAGE,
-) -> list[DamageTarget]:
+) -> list[DamageHit]:
     """Hit active targets overlapping the player's active strike frame at most once."""
     hitbox = player.active_attack_hitbox
     if hitbox is None:
         return []
 
-    hit_targets: list[DamageTarget] = []
+    hits: list[DamageHit] = []
     for target in targets:
         if target.active and hitbox.colliderect(target.rect):
             if target.take_damage(damage, player.attack_id, player.facing):
-                hit_targets.append(target)
-    return hit_targets
+                hits.append(
+                    DamageHit(
+                        target=target,
+                        amount=damage,
+                        position=pygame.Vector2(target.rect.centerx, target.rect.top),
+                    )
+                )
+    return hits
+

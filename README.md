@@ -27,11 +27,13 @@ The `phase-1` branch currently contains:
 - One-way floating platforms that can be jumped through from below
 - Depth-aware platform rendering that hides the warrior behind platforms while rising
 - `ground.png` scenery with grass foreground overlap around the warrior's feet
-- Three checkpoints and pit respawning
+- Three checkpoints and pit respawning, with distinct angelic relic markers
 - Distance-based falling damage and a player health bar
-- A temporary Level 1 endpoint
+- A dungeon-entrance endpoint for Level 1
+- A summonable training dummy with hit reactions
+- Floating damage numbers for confirmed melee hits
 
-The basic attack currently has no damage. Its preview hit area is visible in debug mode and will be connected to enemies during the combat phase. Death frames are loaded and validated for a later gameplay state.
+The basic attack deals 25 damage to the training dummy. Its preview hit area remains visible in debug mode. Death frames are loaded and validated for a later gameplay state.
 
 The route is structured for an eventual playtime of roughly three minutes once enemy encounters are added. Traversal is intentionally faster while the level contains no enemies.
 
@@ -64,7 +66,9 @@ py -3.13 main.py
 | Jump | Space |
 | Slide | Left or Right Ctrl |
 | Basic attack | `J` or Left Mouse Button |
+| Toggle training dummy | `C` |
 | Toggle debug panel and attack area | `F3` |
 | Quit | Escape |
+
 
 
