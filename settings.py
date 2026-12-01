@@ -1,6 +1,6 @@
 """Shared configuration for the movement and animation prototype."""
 
-TITLE = "Blasphemy - Ruined Village Prototype"
+TITLE = "Blasphemy - Ruined Village"
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FPS = 60
@@ -71,4 +71,10 @@ DUMMY_SPAWN_OFFSET = 90
 MAX_HEALTH = 100
 PIT_DAMAGE = 30
 FALL_DAMAGE_TIERS = ((240, 10), (400, 25), (600, 45))
+
+# Audio
+LEVEL_1_MUSIC_PATH = "soundtrack/level_1/Through_The_Iron_Bough.mp3"
+SWORD_SLASH_SFX_PATH = "soundtrack/slash-sword.mp3"
+MUSIC_VOLUME = 0.45
+SFX_VOLUME = 0.75
 

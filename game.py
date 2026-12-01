@@ -2,6 +2,7 @@
 
 import pygame
 
+from audio import AudioManager
 from background import RuinedVillageBackground
 from camera import Camera
 from combat import resolve_player_melee_attack
@@ -38,6 +39,8 @@ class Game:
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.dummy = TrainingDummy()
         self.camera = Camera(self.level.world_width)
+        self.audio = AudioManager()
+        self.audio.start_level_music()
 
     def run(self) -> None:
         while self.running:
@@ -45,6 +48,7 @@ class Game:
             self._handle_events()
             self._update(dt)
             self._draw()
+        self.audio.stop_music()
         pygame.quit()
 
     def _handle_events(self) -> None:
@@ -78,6 +82,8 @@ class Game:
                 dt,
                 one_way_rects=self.level.one_way_platforms,
             )
+            if self.player.just_attacked:
+                self.audio.play_sword_slash()
             self.dummy.update(
                 self.level.collision_rects,
                 dt,

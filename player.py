@@ -69,6 +69,7 @@ class Player(pygame.sprite.Sprite):
         self.slide_time_remaining = 0.0
         self.slide_cooldown_remaining = 0.0
         self.attacking = False
+        self.just_attacked = False
         self.attack_id = 0
         self.attack_time_remaining = 0.0
         self.attack_cooldown_remaining = 0.0
@@ -97,6 +98,7 @@ class Player(pygame.sprite.Sprite):
         one_way_rects: list[pygame.Rect] | None = None,
     ) -> None:
         one_way_rects = one_way_rects or []
+        self.just_attacked = False
         was_grounded = self.grounded
         if not was_grounded:
             if self._fall_peak_y is None:
@@ -191,6 +193,7 @@ class Player(pygame.sprite.Sprite):
     def respawn(self, position: pygame.Vector2, *, restore_health: bool = False) -> None:
         self.sliding = False
         self.attacking = False
+        self.just_attacked = False
         self.rect.size = (PLAYER_WIDTH, PLAYER_HEIGHT)
         self.rect.topleft = (round(position.x), round(position.y))
         self.position.update(self.rect.topleft)
@@ -225,6 +228,7 @@ class Player(pygame.sprite.Sprite):
         if self.attacking or self.sliding or self.attack_cooldown_remaining > 0:
             return
         self.attacking = True
+        self.just_attacked = True
         self.attack_id += 1
         self.attack_time_remaining = self.animator.duration("attack")
         self.velocity.x = 0
