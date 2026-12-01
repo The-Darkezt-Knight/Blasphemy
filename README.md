@@ -4,11 +4,14 @@ Blasphemy is a horizontally progressing hack-and-slash game built with Python an
 
 ## Current prototype
 
+Phase 1 is complete. The branch now provides the player-action, animation, traversal, and Level 1 environment foundation needed for combat development.
+
 The `phase-1` branch currently contains:
 
 - Walk and sprint animations
 - A shared jump-and-fall animation
 - Ground-only sliding with a short cooldown
+- One-shot basic attack animation with movement lock and cooldown
 - Automatic sprite inversion when facing left
 - Variable animation frame counts loaded from numbered PNG files
 - A collision box independent of the 64x64 artwork
@@ -26,7 +29,7 @@ The `phase-1` branch currently contains:
 - Distance-based falling damage and a player health bar
 - A temporary Level 1 endpoint
 
-Attack and death frames are loaded and validated, but their gameplay states will be connected during the combat phase.
+The basic attack currently has no damage. Its preview hit area is visible in debug mode and will be connected to enemies during the combat phase. Death frames are loaded and validated for a later gameplay state.
 
 The route is structured for an eventual playtime of roughly three minutes once enemy encounters are added. Traversal is intentionally faster while the level contains no enemies.
 
@@ -58,5 +61,7 @@ py -3.13 main.py
 | Sprint | Hold Left or Right Shift while moving |
 | Jump | Space |
 | Slide | Left or Right Ctrl |
+| Basic attack | `J` or Left Mouse Button |
+| Toggle debug panel and attack area | `F3` |
 | Quit | Escape |
 

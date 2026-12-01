@@ -6,6 +6,10 @@ import pygame
 
 from animation import AnimationController
 from settings import (
+    ATTACK_BODY_OVERLAP,
+    ATTACK_COOLDOWN,
+    ATTACK_HEIGHT,
+    ATTACK_RANGE,
     FALL_DAMAGE_TIERS,
     GRAVITY,
     JUMP_SPEED,
@@ -30,6 +34,7 @@ class PlayerState(str, Enum):
     JUMPING = "JUMPING"
     FALLING = "FALLING"
     SLIDING = "SLIDING"
+    ATTACKING = "ATTACKING"
 
 
 STATE_ANIMATIONS = {
@@ -39,6 +44,7 @@ STATE_ANIMATIONS = {
     PlayerState.JUMPING: "jump",
     PlayerState.FALLING: "jump",
     PlayerState.SLIDING: "slide",
+    PlayerState.ATTACKING: "attack",
 }
 
 
@@ -61,9 +67,13 @@ class Player(pygame.sprite.Sprite):
         self.sliding = False
         self.slide_time_remaining = 0.0
         self.slide_cooldown_remaining = 0.0
+        self.attacking = False
+        self.attack_time_remaining = 0.0
+        self.attack_cooldown_remaining = 0.0
 
         self._jump_requested = False
         self._slide_requested = False
+        self._attack_requested = False
         self.animator = AnimationController()
         self.image = self.animator.frame(self.facing)
 
@@ -72,6 +82,9 @@ class Player(pygame.sprite.Sprite):
 
     def request_slide(self) -> None:
         self._slide_requested = True
+
+    def request_attack(self) -> None:
+        self._attack_requested = True
 
     def update(
         self,
@@ -92,17 +105,31 @@ class Player(pygame.sprite.Sprite):
         self.slide_cooldown_remaining = max(
             0.0, self.slide_cooldown_remaining - dt
         )
+        self.attack_cooldown_remaining = max(
+            0.0, self.attack_cooldown_remaining - dt
+        )
 
         direction = int(keys[pygame.K_d] or keys[pygame.K_RIGHT]) - int(
             keys[pygame.K_a] or keys[pygame.K_LEFT]
         )
         sprinting = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
 
-        if self._slide_requested:
-            self._try_start_slide()
-        self._slide_requested = False
+        if self._attack_requested:
+            self._try_start_attack()
+        self._attack_requested = False
 
-        if self.sliding:
+        if self.attacking:
+            self.velocity.x = 0
+            self._jump_requested = False
+            self._slide_requested = False
+        else:
+            if self._slide_requested:
+                self._try_start_slide()
+            self._slide_requested = False
+
+        if self.attacking:
+            self.velocity.x = 0
+        elif self.sliding:
             self.velocity.x = self.facing * SLIDE_SPEED
             self._jump_requested = False
         else:
@@ -137,6 +164,11 @@ class Player(pygame.sprite.Sprite):
                     # Remain low if a future level contains a low ceiling.
                     self.velocity.x = 0
 
+        if self.attacking:
+            self.attack_time_remaining -= dt
+            if self.attack_time_remaining <= 0:
+                self._finish_attack()
+
         self._update_state(direction, sprinting)
         self.animator.play(STATE_ANIMATIONS[self.state])
         self.animator.update(dt)
@@ -156,19 +188,27 @@ class Player(pygame.sprite.Sprite):
 
     def respawn(self, position: pygame.Vector2, *, restore_health: bool = False) -> None:
         self.sliding = False
+        self.attacking = False
         self.rect.size = (PLAYER_WIDTH, PLAYER_HEIGHT)
         self.rect.topleft = (round(position.x), round(position.y))
         self.position.update(self.rect.topleft)
         self.velocity.update(0, 0)
         self.grounded = False
         self.slide_time_remaining = 0.0
+        self.attack_time_remaining = 0.0
+        self.attack_cooldown_remaining = 0.0
         self._fall_peak_y = None
         self.state = PlayerState.FALLING
         if restore_health:
             self.health = self.max_health
 
     def _try_start_slide(self) -> None:
-        if self.sliding or not self.grounded or self.slide_cooldown_remaining > 0:
+        if (
+            self.sliding
+            or self.attacking
+            or not self.grounded
+            or self.slide_cooldown_remaining > 0
+        ):
             return
 
         bottom = self.rect.bottom
@@ -178,6 +218,19 @@ class Player(pygame.sprite.Sprite):
         self.sliding = True
         self.slide_time_remaining = SLIDE_DURATION
         self.animator.play("slide", restart=True)
+
+    def _try_start_attack(self) -> None:
+        if self.attacking or self.sliding or self.attack_cooldown_remaining > 0:
+            return
+        self.attacking = True
+        self.attack_time_remaining = self.animator.duration("attack")
+        self.velocity.x = 0
+        self.animator.play("attack", restart=True)
+
+    def _finish_attack(self) -> None:
+        self.attacking = False
+        self.attack_time_remaining = 0.0
+        self.attack_cooldown_remaining = ATTACK_COOLDOWN
 
     def _finish_slide(self, collision_rects: list[pygame.Rect]) -> None:
         if not self._can_stand(collision_rects):
@@ -257,7 +310,9 @@ class Player(pygame.sprite.Sprite):
                     self.grounded = True
 
     def _update_state(self, direction: int, sprinting: bool) -> None:
-        if self.sliding:
+        if self.attacking:
+            self.state = PlayerState.ATTACKING
+        elif self.sliding:
             self.state = PlayerState.SLIDING
         elif not self.grounded:
             self.state = (
@@ -269,6 +324,18 @@ class Player(pygame.sprite.Sprite):
             self.state = PlayerState.RUNNING
         else:
             self.state = PlayerState.WALKING
+
+    @property
+    def attack_hitbox(self) -> pygame.Rect | None:
+        """Preview the sword's future damage area during an attack."""
+        if not self.attacking:
+            return None
+        top = self.rect.centery - ATTACK_HEIGHT // 2
+        if self.facing > 0:
+            left = self.rect.right - ATTACK_BODY_OVERLAP
+        else:
+            left = self.rect.left - ATTACK_RANGE + ATTACK_BODY_OVERLAP
+        return pygame.Rect(left, top, ATTACK_RANGE, ATTACK_HEIGHT)
 
     def draw(
         self, surface: pygame.Surface, camera_x: int = 0, camera_y: int = 0

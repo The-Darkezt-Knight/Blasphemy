@@ -95,3 +95,7 @@ class AnimationController:
     def frame_count(self, name: str) -> int:
         return len(self.animations[name])
 
+    def duration(self, name: str) -> float:
+        """Return the time needed to display every frame once."""
+        return len(self.animations[name]) / ANIMATION_SPECS[name].fps
+

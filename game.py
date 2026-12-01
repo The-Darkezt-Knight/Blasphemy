@@ -9,6 +9,7 @@ from player import Player
 from settings import (
     DEBUG_BACKGROUND_COLOR,
     FPS,
+    HITBOX_COLOR,
     PIT_DAMAGE,
     PIT_DEATH_Y,
     SCREEN_HEIGHT,
@@ -28,6 +29,7 @@ class Game:
         self.large_font = pygame.font.Font(None, 64)
         self.running = True
         self.level_complete = False
+        self.show_debug = False
 
         self.background = RuinedVillageBackground()
         self.level = Level()
@@ -53,6 +55,12 @@ class Game:
                     self.player.request_jump()
                 elif event.key in (pygame.K_LCTRL, pygame.K_RCTRL):
                     self.player.request_slide()
+                elif event.key == pygame.K_j:
+                    self.player.request_attack()
+                elif event.key == pygame.K_F3:
+                    self.show_debug = not self.show_debug
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self.player.request_attack()
 
     def _update(self, dt: float) -> None:
         if not self.level_complete:
@@ -88,8 +96,11 @@ class Game:
         self.level.draw_foreground(
             self.screen, camera_x, camera_y, player_rect=self.player.rect
         )
+        if self.show_debug:
+            self._draw_attack_hitbox(camera_x, camera_y)
         self._draw_health_bar()
-        self._draw_debug_panel()
+        if self.show_debug:
+            self._draw_debug_panel()
         if self.level_complete:
             self._draw_level_complete()
         pygame.display.flip()
@@ -117,6 +128,7 @@ class Game:
             f"Last fall: {self.player.last_fall_distance}px",
             f"FPS: {self.clock.get_fps():.0f}",
             "Move: A/D | Sprint: Shift | Jump: Space | Slide: Ctrl",
+            "Attack: J / Left Click | Debug: F3",
         ]
         rendered = [self.font.render(line, True, TEXT_COLOR) for line in lines]
         width = max(item.get_width() for item in rendered) + 24
@@ -128,6 +140,17 @@ class Game:
             panel.blit(item, (12, y))
             y += item.get_height()
         self.screen.blit(panel, (16, 16))
+
+    def _draw_attack_hitbox(self, camera_x: int, camera_y: int) -> None:
+        hitbox = self.player.attack_hitbox
+        if hitbox is None:
+            return
+        pygame.draw.rect(
+            self.screen,
+            HITBOX_COLOR,
+            hitbox.move(-camera_x, -camera_y),
+            width=3,
+        )
 
     def _draw_level_complete(self) -> None:
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)

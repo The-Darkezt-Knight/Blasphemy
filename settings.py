@@ -50,6 +50,12 @@ SLIDE_SPEED = 520.0
 SLIDE_DURATION = 0.50
 SLIDE_COOLDOWN = 0.30
 
+# Basic attack prototype (damage is connected during the combat phase)
+ATTACK_COOLDOWN = 0.20
+ATTACK_RANGE = 92
+ATTACK_HEIGHT = 54
+ATTACK_BODY_OVERLAP = 8
+
 # Health and falling
 MAX_HEALTH = 100
 PIT_DAMAGE = 30
