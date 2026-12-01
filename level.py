@@ -23,10 +23,11 @@ FLOATING_VISUAL_HEIGHT = 82
 CHECKPOINT_GLOW_DURATION = 0.65
 CHECKPOINT_DARKEN_TINT = (108, 111, 118, 255)
 CHECKPOINT_RENDER_SIZE = 384
+CHECKPOINT_VISIBLE_GROUND_SINK = 12
 CHECKPOINT_TRIGGER_WIDTH = 160
 CHECKPOINT_TRIGGER_HEIGHT = 300
 EXIT_VISUAL_HEIGHT = SCREEN_HEIGHT + 80
-EXIT_DOORWAY_WORLD_X = 9360
+EXIT_DOORWAY_WORLD_X = 9240
 EXIT_DOORWAY_WIDTH = 140
 EXIT_DOORWAY_HEIGHT = 240
 EXIT_DOORWAY_CENTER_RATIO = 0.34
@@ -175,6 +176,9 @@ class Level:
                 (CHECKPOINT_RENDER_SIZE, CHECKPOINT_RENDER_SIZE),
             )
             for index in (1, 2)
+        ]
+        self.checkpoint_visible_bounds = [
+            image.get_bounding_rect(min_alpha=4) for image in self.checkpoint_images
         ]
         self.dark_checkpoint_images = []
         for image in self.checkpoint_images:
@@ -453,11 +457,14 @@ class Level:
                 if index <= self.active_checkpoint
                 else self.dark_checkpoint_images[image_index]
             )
-            image_rect = image.get_rect(
-                midbottom=(
-                    round(checkpoint.x - camera_x),
-                    GROUND_Y - camera_y + GRASS_SINK_DEPTH,
-                )
+            visible_bounds = self.checkpoint_visible_bounds[image_index]
+            image_rect = image.get_rect()
+            image_rect.centerx = round(checkpoint.x - camera_x)
+            image_rect.y = (
+                GROUND_Y
+                - camera_y
+                + CHECKPOINT_VISIBLE_GROUND_SINK
+                - visible_bounds.bottom
             )
             if image_rect.right < 0 or image_rect.left > SCREEN_WIDTH:
                 continue
