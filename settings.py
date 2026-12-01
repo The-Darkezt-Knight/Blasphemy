@@ -47,8 +47,8 @@ MAX_FALL_SPEED = 1100.0
 
 # Slide tuning
 SLIDE_SPEED = 520.0
-SLIDE_DURATION = 0.50
-SLIDE_COOLDOWN = 0.30
+SLIDE_DURATION = 0.30
+SLIDE_COOLDOWN = 0.10
 
 # Basic attack prototype (damage is connected during the combat phase)
 ATTACK_COOLDOWN = 0.01

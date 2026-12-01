@@ -236,7 +236,7 @@ class Level:
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int = 0) -> None:
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
         self._draw_decorations(
-            surface, self.back_decorations, camera_x, camera_y, ground_sink=7
+            surface, self.back_decorations, camera_x, camera_y, ground_sink=10
         )
         for platform in self.ground_segments:
             if platform.colliderect(viewport):
@@ -286,7 +286,7 @@ class Level:
                 )
 
         self._draw_decorations(
-            surface, self.front_decorations, camera_x, camera_y, ground_sink=5
+            surface, self.front_decorations, camera_x, camera_y, ground_sink=7
         )
 
     @staticmethod
