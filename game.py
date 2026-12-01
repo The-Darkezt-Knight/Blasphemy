@@ -219,8 +219,15 @@ class Game:
             enemy.draw(self.screen, camera_x, camera_y)
         self.dummy.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
+        foreground_actors = (
+            self.player.rect,
+            *(enemy.rect for enemy in self.enemies if enemy.visible),
+        )
         self.level.draw_foreground(
-            self.screen, camera_x, camera_y, player_rect=self.player.rect
+            self.screen,
+            camera_x,
+            camera_y,
+            actor_rects=foreground_actors,
         )
         for damage_number in self.damage_numbers:
             damage_number.draw(

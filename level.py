@@ -266,7 +266,7 @@ class Level:
 
     @property
     def one_way_platforms(self) -> list[pygame.Rect]:
-        """Floating platforms that only catch a player falling onto their top."""
+        """Platforms that catch actors descending onto their top surface."""
         return self.floating_platforms
 
     @property
@@ -333,9 +333,9 @@ class Level:
         surface: pygame.Surface,
         camera_x: int,
         camera_y: int = 0,
-        player_rect: pygame.Rect | None = None,
+        actor_rects: tuple[pygame.Rect, ...] = (),
     ) -> None:
-        """Place grass over grounded feet and hide upward platform traversal."""
+        """Place grass over feet and platforms in front of actors below them."""
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
         for platform in self.ground_segments:
             if platform.colliderect(viewport):
@@ -347,11 +347,11 @@ class Level:
             FLOATING_PLATFORM_LAYOUT, self.floating_platforms
         ):
             if platform.colliderect(viewport):
-                player_is_behind = bool(
-                    player_rect
-                    and player_rect.right > platform.left
-                    and player_rect.left < platform.right
-                    and player_rect.bottom > platform.top
+                actor_is_behind = any(
+                    actor_rect.right > platform.left
+                    and actor_rect.left < platform.right
+                    and actor_rect.bottom > platform.top
+                    for actor_rect in actor_rects
                 )
                 self._draw_floating(
                     surface,
@@ -359,7 +359,7 @@ class Level:
                     kind,
                     camera_x,
                     camera_y,
-                    foreground_only=not player_is_behind,
+                    foreground_only=not actor_is_behind,
                 )
 
     @staticmethod

@@ -320,6 +320,8 @@ class Enemy:
 class Toad(Enemy):
     """Ground enemy that patrols, chases, and performs a short melee combo."""
 
+    _animation_cache: dict[str, list[pygame.Surface]] | None = None
+
     SPECS = {
         "idle": EnemyAnimationSpec(6.0),
         "walk": EnemyAnimationSpec(9.0),
@@ -333,20 +335,26 @@ class Toad(Enemy):
         spawn: tuple[int, int],
         patrol_bounds: tuple[int, int],
     ) -> None:
-        root = Path("animations/enemy/Toad")
-        animations = {
-            "idle": _numbered_frames(root / "idle", "Toad_Idle", TOAD_SPRITE_SIZE),
-            "walk": _numbered_frames(root / "walk", "Toad_Walk", TOAD_SPRITE_SIZE),
-            "attack": _numbered_frames(
-                root / "attack", "Toad_Attack", TOAD_SPRITE_SIZE
-            ),
-            "hurt": _numbered_frames(
-                root / "damaged", "Toad_Damage", TOAD_SPRITE_SIZE
-            ),
-            "death": _numbered_frames(
-                root / "death", "Toad_Death", TOAD_SPRITE_SIZE
-            ),
-        }
+        if Toad._animation_cache is None:
+            root = Path("animations/enemy/Toad")
+            Toad._animation_cache = {
+                "idle": _numbered_frames(
+                    root / "idle", "Toad_Idle", TOAD_SPRITE_SIZE
+                ),
+                "walk": _numbered_frames(
+                    root / "walk", "Toad_Walk", TOAD_SPRITE_SIZE
+                ),
+                "attack": _numbered_frames(
+                    root / "attack", "Toad_Attack", TOAD_SPRITE_SIZE
+                ),
+                "hurt": _numbered_frames(
+                    root / "damaged", "Toad_Damage", TOAD_SPRITE_SIZE
+                ),
+                "death": _numbered_frames(
+                    root / "death", "Toad_Death", TOAD_SPRITE_SIZE
+                ),
+            }
+        animations = Toad._animation_cache
         super().__init__(
             spawn,
             patrol_bounds,
@@ -436,6 +444,8 @@ class Toad(Enemy):
 class Slime(Enemy):
     """Hopping enemy whose descending body and landing are its attack."""
 
+    _animation_cache: dict[str, dict[str, list[pygame.Surface]]] = {}
+
     SPECS = {
         "idle": EnemyAnimationSpec(7.0),
         "jump_start": EnemyAnimationSpec(14.0, loop=False),
@@ -455,50 +465,52 @@ class Slime(Enemy):
     ) -> None:
         if color not in {"Blue", "Red"}:
             raise ValueError("Level 1 Slimes must be Blue or Red")
-        root = Path("animations/enemy/Slime")
-        frame_size = (96, 32)
-        animations = {
-            "idle": _sheet_frames(
-                root / "Idle" / f"Sprite Sheet - {color} Idle.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "jump_start": _sheet_frames(
-                root / "Jump" / f"Sprite Sheet - {color} Jump Start-up.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "jump_up": _sheet_frames(
-                root / "Jump" / f"Sprite Sheet - {color} Jump Up.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "jump_transition": _sheet_frames(
-                root / "Jump" / f"Sprite Sheet - {color} Jump to Fall.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "jump_down": _sheet_frames(
-                root / "Jump" / f"Sprite Sheet - {color} Jump Down.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "jump_land": _sheet_frames(
-                root / "Jump" / f"Sprite Sheet - {color} Jump Land.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "hurt": _sheet_frames(
-                root / "Hurt" / f"Sprite Sheet - {color} Hurt - No Flash.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-            "death": _sheet_frames(
-                root / "Death" / f"Sprite Sheet - {color} Death - No Flash.png",
-                frame_size,
-                SLIME_SPRITE_SIZE,
-            ),
-        }
+        if color not in Slime._animation_cache:
+            root = Path("animations/enemy/Slime")
+            frame_size = (96, 32)
+            Slime._animation_cache[color] = {
+                "idle": _sheet_frames(
+                    root / "Idle" / f"Sprite Sheet - {color} Idle.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "jump_start": _sheet_frames(
+                    root / "Jump" / f"Sprite Sheet - {color} Jump Start-up.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "jump_up": _sheet_frames(
+                    root / "Jump" / f"Sprite Sheet - {color} Jump Up.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "jump_transition": _sheet_frames(
+                    root / "Jump" / f"Sprite Sheet - {color} Jump to Fall.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "jump_down": _sheet_frames(
+                    root / "Jump" / f"Sprite Sheet - {color} Jump Down.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "jump_land": _sheet_frames(
+                    root / "Jump" / f"Sprite Sheet - {color} Jump Land.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "hurt": _sheet_frames(
+                    root / "Hurt" / f"Sprite Sheet - {color} Hurt - No Flash.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+                "death": _sheet_frames(
+                    root / "Death" / f"Sprite Sheet - {color} Death - No Flash.png",
+                    frame_size,
+                    SLIME_SPRITE_SIZE,
+                ),
+            }
+        animations = Slime._animation_cache[color]
         super().__init__(
             spawn,
             patrol_bounds,
@@ -603,14 +615,22 @@ class Slime(Enemy):
 
 
 def create_level_one_enemies() -> list[Enemy]:
-    """Create fixed encounters while keeping every patrol inside solid ground."""
+    """Create lively pairs while keeping patrol pockets on solid ground."""
     return [
-        Toad((1040, GROUND_Y - TOAD_HEIGHT), (760, 1370)),
-        Slime((2120, GROUND_Y - SLIME_HEIGHT), (1700, 2770), "Blue"),
-        Toad((3600, GROUND_Y - TOAD_HEIGHT), (3160, 4120)),
-        Slime((4780, GROUND_Y - SLIME_HEIGHT), (4450, 5450), "Red"),
-        Slime((6320, GROUND_Y - SLIME_HEIGHT), (5850, 6920), "Blue"),
-        Toad((7800, GROUND_Y - TOAD_HEIGHT), (7300, 8300)),
-        Slime((8890, GROUND_Y - SLIME_HEIGHT), (8680, 9180), "Red"),
+        Slime((560, GROUND_Y - SLIME_HEIGHT), (300, 780), "Blue"),
+        Toad((1040, GROUND_Y - TOAD_HEIGHT), (840, 1370)),
+        Slime((2020, GROUND_Y - SLIME_HEIGHT), (1700, 2240), "Blue"),
+        Toad((2580, GROUND_Y - TOAD_HEIGHT), (2320, 2770)),
+        Toad((3520, GROUND_Y - TOAD_HEIGHT), (3160, 3700)),
+        Slime((3970, GROUND_Y - SLIME_HEIGHT), (3770, 4140), "Red"),
+        Slime((4760, GROUND_Y - SLIME_HEIGHT), (4450, 4950), "Red"),
+        Toad((5250, GROUND_Y - TOAD_HEIGHT), (5050, 5450)),
+        Slime((6200, GROUND_Y - SLIME_HEIGHT), (5850, 6350), "Blue"),
+        Toad((6750, GROUND_Y - TOAD_HEIGHT), (6450, 6920)),
+        Slime((7440, GROUND_Y - SLIME_HEIGHT), (7300, 7650), "Blue"),
+        Toad((7880, GROUND_Y - TOAD_HEIGHT), (7720, 8050)),
+        Slime((8170, GROUND_Y - SLIME_HEIGHT), (8110, 8330), "Red"),
+        Slime((8820, GROUND_Y - SLIME_HEIGHT), (8680, 8980), "Red"),
+        Toad((9080, GROUND_Y - TOAD_HEIGHT), (9020, 9180)),
     ]
 
