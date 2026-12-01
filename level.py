@@ -22,11 +22,13 @@ GROUND_VISUAL_HEIGHT = 72
 FLOATING_VISUAL_HEIGHT = 82
 CHECKPOINT_GLOW_DURATION = 0.65
 CHECKPOINT_DARKEN_TINT = (108, 111, 118, 255)
-CHECKPOINT_TRIGGER_WIDTH = 96
-CHECKPOINT_TRIGGER_HEIGHT = 140
-EXIT_VISUAL_HEIGHT = 360
-EXIT_DOORWAY_WIDTH = 110
-EXIT_DOORWAY_HEIGHT = 170
+CHECKPOINT_RENDER_SIZE = 384
+CHECKPOINT_TRIGGER_WIDTH = 160
+CHECKPOINT_TRIGGER_HEIGHT = 300
+EXIT_VISUAL_HEIGHT = SCREEN_HEIGHT + 80
+EXIT_DOORWAY_WORLD_X = 9360
+EXIT_DOORWAY_WIDTH = 140
+EXIT_DOORWAY_HEIGHT = 240
 EXIT_DOORWAY_CENTER_RATIO = 0.34
 
 
@@ -166,7 +168,12 @@ class Level:
         }
         checkpoint_root = Path("animations") / "checkpoint"
         self.checkpoint_images = [
-            pygame.image.load(checkpoint_root / f"checkpoint_{index}.png").convert_alpha()
+            pygame.transform.scale(
+                pygame.image.load(
+                    checkpoint_root / f"checkpoint_{index}.png"
+                ).convert_alpha(),
+                (CHECKPOINT_RENDER_SIZE, CHECKPOINT_RENDER_SIZE),
+            )
             for index in (1, 2)
         ]
         self.dark_checkpoint_images = []
@@ -178,15 +185,14 @@ class Level:
         self.exit_image = self._load_to_height(
             root / "level_1_exit.png", EXIT_VISUAL_HEIGHT
         )
-        self.exit_image_rect = self.exit_image.get_rect(
-            bottomright=(LEVEL_WIDTH, GROUND_Y + GRASS_SINK_DEPTH)
+        self.exit_image_rect = self.exit_image.get_rect()
+        self.exit_image_rect.left = round(
+            EXIT_DOORWAY_WORLD_X
+            - self.exit_image_rect.width * EXIT_DOORWAY_CENTER_RATIO
         )
-        doorway_center_x = round(
-            self.exit_image_rect.left
-            + self.exit_image_rect.width * EXIT_DOORWAY_CENTER_RATIO
-        )
+        self.exit_image_rect.bottom = GROUND_Y + GRASS_SINK_DEPTH
         self.exit_rect = pygame.Rect(
-            doorway_center_x - EXIT_DOORWAY_WIDTH // 2,
+            EXIT_DOORWAY_WORLD_X - EXIT_DOORWAY_WIDTH // 2,
             GROUND_Y - EXIT_DOORWAY_HEIGHT,
             EXIT_DOORWAY_WIDTH,
             EXIT_DOORWAY_HEIGHT,
