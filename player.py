@@ -10,6 +10,7 @@ from settings import (
     ATTACK_BODY_OVERLAP,
     ATTACK_COOLDOWN,
     ATTACK_HEIGHT,
+    ATTACK_LUNGE_SPEED,
     ATTACK_RANGE,
     FALL_DAMAGE_TIERS,
     GRAVITY,
@@ -141,7 +142,11 @@ class Player(pygame.sprite.Sprite):
         if self.hurt_time_remaining > 0.0:
             self.velocity.x *= max(0.0, 1.0 - 7.0 * dt)
         elif self.attacking:
-            self.velocity.x = 0
+            self.velocity.x = (
+                self.facing * ATTACK_LUNGE_SPEED
+                if self.animator.frame_index <= 1
+                else 0
+            )
             self._jump_requested = False
             self._slide_requested = False
         else:
@@ -152,7 +157,11 @@ class Player(pygame.sprite.Sprite):
         if self.hurt_time_remaining > 0.0:
             pass
         elif self.attacking:
-            self.velocity.x = 0
+            self.velocity.x = (
+                self.facing * ATTACK_LUNGE_SPEED
+                if self.animator.frame_index <= 1
+                else 0
+            )
         elif self.sliding:
             self.velocity.x = self.facing * SLIDE_SPEED
             self._jump_requested = False
@@ -418,5 +427,6 @@ class Player(pygame.sprite.Sprite):
             )
         )
         surface.blit(self.image, image_rect)
+
 
 

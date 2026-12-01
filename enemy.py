@@ -22,7 +22,7 @@ from settings import (
     SLIME_JUMP_SPEED,
     SLIME_MAX_HEALTH,
     SLIME_PATROL_JUMP_SPEED,
-    SLIME_SPRITE_FOOT_OFFSET,
+    SLIME_SPRITE_GROUND_SINK,
     SLIME_SPRITE_SIZE,
     SLIME_WIDTH,
     TOAD_ATTACK_ACTIVE_FRAMES,
@@ -35,7 +35,7 @@ from settings import (
     TOAD_HEIGHT,
     TOAD_MAX_HEALTH,
     TOAD_PATROL_SPEED,
-    TOAD_SPRITE_FOOT_OFFSET,
+    TOAD_SPRITE_GROUND_SINK,
     TOAD_SPRITE_SIZE,
     TOAD_WIDTH,
 )
@@ -60,6 +60,11 @@ class EnemyAnimator:
         self.specs = specs
         self.current = initial
         self.frame_position = 0.0
+        self.visible_bottom = max(
+            frame.get_bounding_rect(min_alpha=4).bottom
+            for frames in animations.values()
+            for frame in frames
+        )
 
     def play(self, name: str, *, restart: bool = False) -> None:
         if name != self.current or restart:
@@ -141,7 +146,7 @@ class Enemy:
         patrol_bounds: tuple[int, int],
         *,
         size: tuple[int, int],
-        sprite_foot_offset: int,
+        sprite_ground_sink: int,
         max_health: int,
         damage: int,
         animator: EnemyAnimator,
@@ -151,7 +156,7 @@ class Enemy:
         self.rect = pygame.Rect(*spawn, *size)
         self.position = pygame.Vector2(self.rect.topleft)
         self.velocity = pygame.Vector2()
-        self.sprite_foot_offset = sprite_foot_offset
+        self.sprite_ground_sink = sprite_ground_sink
         self.max_health = max_health
         self.health = max_health
         self.damage = damage
@@ -297,11 +302,16 @@ class Enemy:
         if not self.visible:
             return
         image = self.animator.frame(self.facing)
-        image_rect = image.get_rect(
-            midbottom=(
-                self.rect.centerx - camera_x,
-                self.rect.bottom - camera_y + self.sprite_foot_offset,
-            )
+        if self.state == "hurt" and self.animator.frame_index == 0:
+            image = image.copy()
+            image.fill((72, 72, 72, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        image_rect = image.get_rect()
+        image_rect.centerx = self.rect.centerx - camera_x
+        image_rect.y = (
+            self.rect.bottom
+            - camera_y
+            + self.sprite_ground_sink
+            - self.animator.visible_bottom
         )
         if image_rect.right >= 0 and image_rect.left <= SCREEN_WIDTH:
             surface.blit(image, image_rect)
@@ -341,7 +351,7 @@ class Toad(Enemy):
             spawn,
             patrol_bounds,
             size=(TOAD_WIDTH, TOAD_HEIGHT),
-            sprite_foot_offset=TOAD_SPRITE_FOOT_OFFSET,
+            sprite_ground_sink=TOAD_SPRITE_GROUND_SINK,
             max_health=TOAD_MAX_HEALTH,
             damage=TOAD_DAMAGE,
             animator=EnemyAnimator(animations, self.SPECS, "idle"),
@@ -493,7 +503,7 @@ class Slime(Enemy):
             spawn,
             patrol_bounds,
             size=(SLIME_WIDTH, SLIME_HEIGHT),
-            sprite_foot_offset=SLIME_SPRITE_FOOT_OFFSET,
+            sprite_ground_sink=SLIME_SPRITE_GROUND_SINK,
             max_health=SLIME_MAX_HEALTH,
             damage=SLIME_DAMAGE,
             animator=EnemyAnimator(animations, self.SPECS, "idle"),
@@ -603,3 +613,4 @@ def create_level_one_enemies() -> list[Enemy]:
         Toad((7800, GROUND_Y - TOAD_HEIGHT), (7300, 8300)),
         Slime((8890, GROUND_Y - SLIME_HEIGHT), (8680, 9180), "Red"),
     ]
+

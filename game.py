@@ -15,6 +15,8 @@ from settings import (
     DEBUG_BACKGROUND_COLOR,
     FPS,
     HITBOX_COLOR,
+    PLAYER_ATTACK_HITSTOP,
+    PLAYER_HURT_HITSTOP,
     PIT_DAMAGE,
     PIT_DEATH_Y,
     SCREEN_HEIGHT,
@@ -38,6 +40,7 @@ class Game:
         self.show_debug = False
         self.damage_numbers: list[FloatingDamageNumber] = []
         self.damage_number_sequence = 0
+        self.hitstop_remaining = 0.0
 
         self.background = RuinedVillageBackground()
         self.level = Level()
@@ -80,6 +83,9 @@ class Game:
                 self.player.request_attack()
 
     def _update(self, dt: float) -> None:
+        if self.hitstop_remaining > 0.0:
+            self.hitstop_remaining = max(0.0, self.hitstop_remaining - dt)
+            return
         self.background.update(dt)
         if not self.level_complete:
             self.player.update(
@@ -107,6 +113,10 @@ class Game:
             )
             for hit in hits:
                 self._spawn_damage_number(hit.amount, hit.position)
+            if hits:
+                self.hitstop_remaining = max(
+                    self.hitstop_remaining, PLAYER_ATTACK_HITSTOP
+                )
             for enemy in self.enemies:
                 attack_hitbox = enemy.active_attack_hitbox
                 if attack_hitbox is None or not attack_hitbox.colliderect(
@@ -128,6 +138,10 @@ class Game:
                         ),
                         color=(225, 72, 72),
                     )
+                    self.hitstop_remaining = max(
+                        self.hitstop_remaining, PLAYER_HURT_HITSTOP
+                    )
+            self._resolve_enemy_body_collisions()
             self.level.update_checkpoint(self.player.rect, dt)
             player_died = self._handle_falls_and_defeat()
             if player_died:
@@ -178,6 +192,23 @@ class Game:
             self.camera.reset_vertical()
             return True
         return False
+
+    def _resolve_enemy_body_collisions(self) -> None:
+        """Block grounded overlap without turning body contact into damage."""
+        for enemy in self.enemies:
+            if (
+                not enemy.active
+                or not enemy.grounded
+                or not self.player.grounded
+                or not self.player.rect.colliderect(enemy.rect)
+            ):
+                continue
+            if self.player.rect.centerx < enemy.rect.centerx:
+                self.player.rect.right = enemy.rect.left
+            else:
+                self.player.rect.left = enemy.rect.right
+            self.player.position.x = float(self.player.rect.x)
+            self.player.velocity.x = 0.0
 
     def _draw(self) -> None:
         camera_x = self.camera.offset_x
@@ -296,6 +327,7 @@ class Game:
         )
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
+
 
 
 
