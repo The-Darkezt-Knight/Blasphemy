@@ -92,6 +92,10 @@ class AnimationController:
             return pygame.transform.flip(frame, True, False)
         return frame
 
+    @property
+    def frame_index(self) -> int:
+        return int(self.frame_position)
+
     def frame_count(self, name: str) -> int:
         return len(self.animations[name])
 

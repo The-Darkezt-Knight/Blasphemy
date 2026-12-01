@@ -50,11 +50,22 @@ SLIDE_SPEED = 520.0
 SLIDE_DURATION = 0.30
 SLIDE_COOLDOWN = 0.10
 
-# Basic attack prototype (damage is connected during the combat phase)
+# Basic attack prototype
 ATTACK_COOLDOWN = 0.01
 ATTACK_RANGE = 92
 ATTACK_HEIGHT = 54
 ATTACK_BODY_OVERLAP = 8
+ATTACK_ACTIVE_FRAME_INDEX = 3  # 0-based index -> 4th frame (attack_4.png)
+ATTACK_DAMAGE = 25
+
+# Training dummy hurtbox, spawning, and sprite rendering
+DUMMY_WIDTH = 48
+DUMMY_HEIGHT = 70
+DUMMY_SPRITE_SIZE = 96
+# The artwork ends 4 source pixels above the bottom of the 32px canvas.
+# At 96px rendering (3x), those 4 transparent pixels become a 12px offset.
+DUMMY_SPRITE_FOOT_OFFSET = round(4 * DUMMY_SPRITE_SIZE / 32)
+DUMMY_SPAWN_OFFSET = 90
 
 # Health and falling
 MAX_HEALTH = 100

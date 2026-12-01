@@ -6,6 +6,7 @@ import pygame
 
 from animation import AnimationController
 from settings import (
+    ATTACK_ACTIVE_FRAME_INDEX,
     ATTACK_BODY_OVERLAP,
     ATTACK_COOLDOWN,
     ATTACK_HEIGHT,
@@ -68,6 +69,7 @@ class Player(pygame.sprite.Sprite):
         self.slide_time_remaining = 0.0
         self.slide_cooldown_remaining = 0.0
         self.attacking = False
+        self.attack_id = 0
         self.attack_time_remaining = 0.0
         self.attack_cooldown_remaining = 0.0
 
@@ -223,6 +225,7 @@ class Player(pygame.sprite.Sprite):
         if self.attacking or self.sliding or self.attack_cooldown_remaining > 0:
             return
         self.attacking = True
+        self.attack_id += 1
         self.attack_time_remaining = self.animator.duration("attack")
         self.velocity.x = 0
         self.animator.play("attack", restart=True)
@@ -327,7 +330,7 @@ class Player(pygame.sprite.Sprite):
 
     @property
     def attack_hitbox(self) -> pygame.Rect | None:
-        """Preview the sword's future damage area during an attack."""
+        """Return the sword's attack area while an attack animation is active."""
         if not self.attacking:
             return None
         top = self.rect.centery - ATTACK_HEIGHT // 2
@@ -336,6 +339,13 @@ class Player(pygame.sprite.Sprite):
         else:
             left = self.rect.left - ATTACK_RANGE + ATTACK_BODY_OVERLAP
         return pygame.Rect(left, top, ATTACK_RANGE, ATTACK_HEIGHT)
+
+    @property
+    def active_attack_hitbox(self) -> pygame.Rect | None:
+        """Return the sword's live damage area only on the active strike frame."""
+        if not self.attacking or self.animator.frame_index != ATTACK_ACTIVE_FRAME_INDEX:
+            return None
+        return self.attack_hitbox
 
     def draw(
         self, surface: pygame.Surface, camera_x: int = 0, camera_y: int = 0

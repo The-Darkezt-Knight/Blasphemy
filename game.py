@@ -4,6 +4,8 @@ import pygame
 
 from background import RuinedVillageBackground
 from camera import Camera
+from combat import resolve_player_melee_attack
+from dummy import TrainingDummy
 from level import Level
 from player import Player
 from settings import (
@@ -34,6 +36,7 @@ class Game:
         self.background = RuinedVillageBackground()
         self.level = Level()
         self.player = Player(tuple(map(round, self.level.spawn_point)))
+        self.dummy = TrainingDummy()
         self.camera = Camera(self.level.world_width)
 
     def run(self) -> None:
@@ -57,6 +60,10 @@ class Game:
                     self.player.request_slide()
                 elif event.key == pygame.K_j:
                     self.player.request_attack()
+                elif event.key == pygame.K_c:
+                    self.dummy.toggle(
+                        self.player.rect, self.player.facing, self.level.world_width
+                    )
                 elif event.key == pygame.K_F3:
                     self.show_debug = not self.show_debug
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -71,6 +78,12 @@ class Game:
                 dt,
                 one_way_rects=self.level.one_way_platforms,
             )
+            self.dummy.update(
+                self.level.collision_rects,
+                dt,
+                one_way_rects=self.level.one_way_platforms,
+            )
+            resolve_player_melee_attack(self.player, (self.dummy,))
             self.level.update_checkpoint(self.player.rect)
             self._handle_falls_and_defeat()
             self.level_complete = self.level.reached_exit(self.player.rect)
@@ -93,11 +106,13 @@ class Game:
         camera_y = self.camera.offset_y
         self.background.draw(self.screen, camera_x, camera_y)
         self.level.draw(self.screen, camera_x, camera_y)
+        self.dummy.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
         self.level.draw_foreground(
             self.screen, camera_x, camera_y, player_rect=self.player.rect
         )
         if self.show_debug:
+            self._draw_dummy_hurtbox(camera_x, camera_y)
             self._draw_attack_hitbox(camera_x, camera_y)
         self._draw_health_bar()
         if self.show_debug:
@@ -129,7 +144,7 @@ class Game:
             f"Last fall: {self.player.last_fall_distance}px",
             f"FPS: {self.clock.get_fps():.0f}",
             "Move: A/D | Sprint: Shift | Jump: Space | Slide: Ctrl",
-            "Attack: J / Left Click | Debug: F3",
+            "Attack: J / Left Click | Dummy: C | Debug: F3",
         ]
         rendered = [self.font.render(line, True, TEXT_COLOR) for line in lines]
         width = max(item.get_width() for item in rendered) + 24
@@ -142,15 +157,26 @@ class Game:
             y += item.get_height()
         self.screen.blit(panel, (16, 16))
 
+    def _draw_dummy_hurtbox(self, camera_x: int, camera_y: int) -> None:
+        if not self.dummy.active:
+            return
+        pygame.draw.rect(
+            self.screen,
+            (224, 174, 72),
+            self.dummy.rect.move(-camera_x, -camera_y),
+            width=2,
+        )
+
     def _draw_attack_hitbox(self, camera_x: int, camera_y: int) -> None:
         hitbox = self.player.attack_hitbox
         if hitbox is None:
             return
+        width = 3 if self.player.active_attack_hitbox is not None else 1
         pygame.draw.rect(
             self.screen,
             HITBOX_COLOR,
             hitbox.move(-camera_x, -camera_y),
-            width=3,
+            width=width,
         )
 
     def _draw_level_complete(self) -> None:
