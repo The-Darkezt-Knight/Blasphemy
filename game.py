@@ -62,7 +62,7 @@ class Game:
             self.level.update_checkpoint(self.player.rect)
             self._handle_falls_and_defeat()
             self.level_complete = self.level.reached_exit(self.player.rect)
-        self.camera.update(self.player.rect)
+        self.camera.update(self.player.rect, dt)
 
     def _handle_falls_and_defeat(self) -> None:
         if self.player.rect.top > PIT_DEATH_Y:
@@ -71,14 +71,17 @@ class Game:
                 self.level.respawn_point,
                 restore_health=self.player.health <= 0,
             )
+            self.camera.reset_vertical()
         elif self.player.health <= 0:
             self.player.respawn(self.level.respawn_point, restore_health=True)
+            self.camera.reset_vertical()
 
     def _draw(self) -> None:
         camera_x = self.camera.offset_x
-        self.background.draw(self.screen, camera_x)
-        self.level.draw(self.screen, camera_x)
-        self.player.draw(self.screen, camera_x)
+        camera_y = self.camera.offset_y
+        self.background.draw(self.screen, camera_x, camera_y)
+        self.level.draw(self.screen, camera_x, camera_y)
+        self.player.draw(self.screen, camera_x, camera_y)
         self._draw_health_bar()
         self._draw_debug_panel()
         if self.level_complete:
@@ -103,6 +106,7 @@ class Game:
             f"State: {self.player.state.value}",
             f"World X: {self.player.rect.centerx}/{self.level.world_width}",
             f"Camera X: {self.camera.offset_x}",
+            f"Camera Y: {self.camera.offset_y}",
             f"Checkpoint: {self.level.active_checkpoint + 1}/{len(self.level.checkpoints)}",
             f"Last fall: {self.player.last_fall_distance}px",
             f"FPS: {self.clock.get_fps():.0f}",

@@ -15,7 +15,9 @@ The `phase-1` branch currently contains:
 - Platform, wall, floor, and ceiling collision
 - A 9,600-pixel horizontally scrolling ruined-village level
 - Dead-zone camera movement with layered parallax scenery
-- Temporary grass-topped stone platforms and floating routes
+- Limited, smoothed vertical camera movement and vertical parallax
+- Grass-topped ground foundations
+- Single, medium, and large floating-platform artwork with separate collisions
 - Three checkpoints and pit respawning
 - Distance-based falling damage and a player health bar
 - A temporary Level 1 endpoint

@@ -240,11 +240,13 @@ class Player(pygame.sprite.Sprite):
         else:
             self.state = PlayerState.WALKING
 
-    def draw(self, surface: pygame.Surface, camera_x: int = 0) -> None:
+    def draw(
+        self, surface: pygame.Surface, camera_x: int = 0, camera_y: int = 0
+    ) -> None:
         image_rect = self.image.get_rect(
             midbottom=(
                 self.rect.centerx - camera_x,
-                self.rect.bottom + PLAYER_SPRITE_FOOT_OFFSET,
+                self.rect.bottom - camera_y + PLAYER_SPRITE_FOOT_OFFSET,
             )
         )
         surface.blit(self.image, image_rect)

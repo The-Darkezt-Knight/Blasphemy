@@ -1,4 +1,4 @@
-"""Level 1 geometry, checkpoints, and temporary platform rendering."""
+"""Level 1 geometry, checkpoints, and platform rendering."""
 
 from pathlib import Path
 
@@ -16,6 +16,51 @@ from settings import (
 )
 
 
+PLATFORM_SPECS = {
+    "single": {
+        "file": "floating_platform_single.png",
+        "collision_width": 110,
+        "collision_height": 22,
+        "visual_width": 135,
+    },
+    "medium": {
+        "file": "floating_platform_medium.png",
+        "collision_width": 240,
+        "collision_height": 24,
+        "visual_width": 260,
+    },
+    "large": {
+        "file": "floating_platform_large.png",
+        "collision_width": 340,
+        "collision_height": 26,
+        "visual_width": 360,
+    },
+}
+
+
+FLOATING_PLATFORM_LAYOUT = [
+    (620, 535, "medium"),
+    (1080, 430, "medium"),
+    (1495, 555, "single"),
+    (2020, 520, "large"),
+    (2500, 390, "medium"),
+    (2920, 545, "single"),
+    (3450, 510, "medium"),
+    (3850, 355, "medium"),
+    (4245, 540, "single"),
+    (4750, 500, "large"),
+    (5250, 390, "medium"),
+    (5620, 550, "single"),
+    (6100, 505, "medium"),
+    (6600, 360, "medium"),
+    (7070, 545, "single"),
+    (7580, 500, "large"),
+    (8070, 375, "medium"),
+    (8500, 545, "single"),
+    (8920, 500, "medium"),
+]
+
+
 class Level:
     """A multi-screen ruined-village route built in world coordinates."""
 
@@ -31,25 +76,13 @@ class Level:
             pygame.Rect(8650, GROUND_Y, 950, 300),
         ]
         self.floating_platforms = [
-            pygame.Rect(620, 535, 280, 36),
-            pygame.Rect(1080, 430, 260, 36),
-            pygame.Rect(1410, 555, 270, 36),
-            pygame.Rect(2020, 520, 300, 36),
-            pygame.Rect(2500, 390, 260, 36),
-            pygame.Rect(2850, 545, 300, 36),
-            pygame.Rect(3450, 510, 280, 36),
-            pygame.Rect(3850, 355, 250, 36),
-            pygame.Rect(4170, 540, 270, 36),
-            pygame.Rect(4750, 500, 320, 36),
-            pygame.Rect(5250, 390, 240, 36),
-            pygame.Rect(5500, 550, 340, 36),
-            pygame.Rect(6100, 505, 280, 36),
-            pygame.Rect(6600, 360, 260, 36),
-            pygame.Rect(6970, 545, 310, 36),
-            pygame.Rect(7580, 500, 300, 36),
-            pygame.Rect(8070, 375, 260, 36),
-            pygame.Rect(8370, 545, 310, 36),
-            pygame.Rect(8920, 500, 280, 36),
+            pygame.Rect(
+                x,
+                y,
+                PLATFORM_SPECS[kind]["collision_width"],
+                PLATFORM_SPECS[kind]["collision_height"],
+            )
+            for x, y, kind in FLOATING_PLATFORM_LAYOUT
         ]
         self.platforms = self.ground_segments + self.floating_platforms
         self.boundaries = [
@@ -75,6 +108,19 @@ class Level:
             )
             for name in tile_names
         ]
+        self.floating_images = {
+            kind: self._load_platform_image(root, spec)
+            for kind, spec in PLATFORM_SPECS.items()
+        }
+
+    @staticmethod
+    def _load_platform_image(root: Path, spec: dict[str, object]) -> pygame.Surface:
+        source = pygame.image.load(root / str(spec["file"])).convert_alpha()
+        visible_bounds = source.get_bounding_rect(min_alpha=4)
+        cropped = source.subsurface(visible_bounds).copy()
+        target_width = int(spec["visual_width"])
+        target_height = round(cropped.get_height() * target_width / cropped.get_width())
+        return pygame.transform.smoothscale(cropped, (target_width, target_height))
 
     @property
     def collision_rects(self) -> list[pygame.Rect]:
@@ -92,22 +138,30 @@ class Level:
     def reached_exit(self, player_rect: pygame.Rect) -> bool:
         return player_rect.colliderect(self.exit_rect)
 
-    def draw(self, surface: pygame.Surface, camera_x: int) -> None:
-        viewport = pygame.Rect(camera_x, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
-        for index, platform in enumerate(self.platforms):
+    def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int = 0) -> None:
+        viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
+        for index, platform in enumerate(self.ground_segments):
             if platform.colliderect(viewport):
-                self._draw_platform(surface, platform, camera_x, index)
-        self._draw_checkpoints(surface, camera_x)
-        self._draw_exit(surface, camera_x)
+                self._draw_ground(surface, platform, camera_x, camera_y, index)
 
-    def _draw_platform(
+        for (x, y, kind), platform in zip(
+            FLOATING_PLATFORM_LAYOUT, self.floating_platforms
+        ):
+            if platform.colliderect(viewport):
+                self._draw_floating(surface, platform, kind, camera_x, camera_y)
+
+        self._draw_checkpoints(surface, camera_x, camera_y)
+        self._draw_exit(surface, camera_x, camera_y)
+
+    def _draw_ground(
         self,
         surface: pygame.Surface,
         platform: pygame.Rect,
         camera_x: int,
+        camera_y: int,
         platform_index: int,
     ) -> None:
-        screen_rect = platform.move(-camera_x, 0)
+        screen_rect = platform.move(-camera_x, -camera_y)
         pygame.draw.rect(surface, PLATFORM_FILL_COLOR, screen_rect)
         pygame.draw.line(
             surface,
@@ -121,31 +175,50 @@ class Level:
             screen_x = world_x - camera_x
             if -48 < screen_x < SCREEN_WIDTH:
                 tile_index = (world_x // 48 + platform_index) % len(self.grass_tiles)
-                surface.blit(self.grass_tiles[tile_index], (screen_x, platform.top - 2))
-        for world_x in range(platform.left + 96, platform.right, 144):
-            screen_x = world_x - camera_x
-            pygame.draw.line(
-                surface,
-                PLATFORM_EDGE_COLOR,
-                (screen_x, platform.top + 18),
-                (screen_x - 8, min(platform.bottom, platform.top + 48)),
-                width=2,
-            )
+                surface.blit(
+                    self.grass_tiles[tile_index],
+                    (screen_x, platform.top - camera_y - 2),
+                )
 
-    def _draw_checkpoints(self, surface: pygame.Surface, camera_x: int) -> None:
+    def _draw_floating(
+        self,
+        surface: pygame.Surface,
+        platform: pygame.Rect,
+        kind: str,
+        camera_x: int,
+        camera_y: int,
+    ) -> None:
+        image = self.floating_images[kind]
+        image_rect = image.get_rect(
+            midtop=(platform.centerx - camera_x, platform.top - camera_y)
+        )
+        surface.blit(image, image_rect)
+
+    def _draw_checkpoints(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
         for index, checkpoint in enumerate(self.checkpoints[1:], start=1):
             x = round(checkpoint.x - camera_x)
             if -50 < x < SCREEN_WIDTH + 50:
-                color = CHECKPOINT_COLOR if index <= self.active_checkpoint else (92, 92, 87)
-                pygame.draw.line(surface, color, (x, GROUND_Y), (x, GROUND_Y - 92), 5)
+                color = (
+                    CHECKPOINT_COLOR
+                    if index <= self.active_checkpoint
+                    else (92, 92, 87)
+                )
+                ground_y = GROUND_Y - camera_y
+                pygame.draw.line(surface, color, (x, ground_y), (x, ground_y - 92), 5)
                 pygame.draw.polygon(
                     surface,
                     color,
-                    ((x + 3, GROUND_Y - 90), (x + 48, GROUND_Y - 73), (x + 3, GROUND_Y - 56)),
+                    (
+                        (x + 3, ground_y - 90),
+                        (x + 48, ground_y - 73),
+                        (x + 3, ground_y - 56),
+                    ),
                 )
 
-    def _draw_exit(self, surface: pygame.Surface, camera_x: int) -> None:
-        rect = self.exit_rect.move(-camera_x, 0)
+    def _draw_exit(self, surface: pygame.Surface, camera_x: int, camera_y: int) -> None:
+        rect = self.exit_rect.move(-camera_x, -camera_y)
         if rect.right < 0 or rect.left > SCREEN_WIDTH:
             return
         pygame.draw.rect(surface, EXIT_COLOR, rect, width=5, border_radius=28)
