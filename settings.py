@@ -51,7 +51,7 @@ SLIDE_DURATION = 0.50
 SLIDE_COOLDOWN = 0.30
 
 # Basic attack prototype (damage is connected during the combat phase)
-ATTACK_COOLDOWN = 0.20
+ATTACK_COOLDOWN = 0.01
 ATTACK_RANGE = 92
 ATTACK_HEIGHT = 54
 ATTACK_BODY_OVERLAP = 8
