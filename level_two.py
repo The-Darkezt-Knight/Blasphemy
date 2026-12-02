@@ -95,13 +95,11 @@ DECORATION_LAYOUT = (
     DecorationSpec("pillar", 2500, 620),
     DecorationSpec("urn", 3020, 620, foreground=True, flip=True),
     DecorationSpec("sarcophagus", 3520),
-    DecorationSpec("broken_wall", 4150),
     DecorationSpec("relief", 4800, 590),
     DecorationSpec("pillar", 5550),
     DecorationSpec("urn", 6250, foreground=True),
     DecorationSpec("sarcophagus", 6870, 620, flip=True),
     DecorationSpec("relief", 7330, 620),
-    DecorationSpec("broken_wall", 7920),
     DecorationSpec("pillar", 8350),
     DecorationSpec("urn", 9020, foreground=True, flip=True),
 )
@@ -143,15 +141,11 @@ class LevelTwo:
 
         root = Path("animations") / "level 2 assets"
         self.wall_tile = self._load_scaled(root / "lvl2_stone_wall.png")
-        self.broken_wall = self._load_scaled(
-            root / "lvl2_stone_wall_broken.png"
-        )
         self.decorations = {
             "pillar": self._load_scaled(root / "lvl2_pillar_tomb.png"),
             "sarcophagus": self._load_scaled(root / "lvl2_sarcophagus.png"),
             "urn": self._load_scaled(root / "lvl2_urn_cluster.png"),
             "relief": self._load_scaled(root / "lvl2_wall_relief_arch.png"),
-            "broken_wall": self.broken_wall,
         }
 
         atlas = pygame.image.load(root / "Tilesetv3.png").convert_alpha()
@@ -161,7 +155,7 @@ class LevelTwo:
             self._atlas_region(atlas, 11, 9, 1, 1),
         )
         self.spike_tile = self._atlas_region(atlas, 4, 19, 1, 1)
-        self.exit_image = self._atlas_region(atlas, 0, 29, 2, 3)
+        self.exit_image = self._atlas_region(atlas, 0, 28, 2, 3)
         self.entrance_image_rect = self.exit_image.get_rect(
             midbottom=(62, CRYPT_FLOOR_Y + 4)
         )

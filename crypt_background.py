@@ -21,13 +21,11 @@ class CryptBackground:
         self.broken_wall = self._load_scaled(
             root / "lvl2_stone_wall_broken.png", 2
         )
-        self.pillar = self._load_scaled(root / "lvl2_pillar_tomb.png", 2)
         self.relief = self._load_scaled(root / "lvl2_wall_relief_arch.png", 2)
 
         for image, tint, alpha in (
             (self.wall, (80, 77, 111), 145),
             (self.broken_wall, (76, 72, 105), 155),
-            (self.pillar, (72, 70, 99), 175),
             (self.relief, (76, 76, 112), 155),
         ):
             image.fill((*tint, alpha), special_flags=pygame.BLEND_RGBA_MULT)
@@ -115,14 +113,6 @@ class CryptBackground:
     def _draw_architecture(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
-        for world_x in (380, 1650, 2920, 4210, 5480, 6760, 8040, 9250):
-            screen_x = round(world_x - camera_x * 0.28)
-            if -self.pillar.get_width() < screen_x < SCREEN_WIDTH:
-                rect = self.pillar.get_rect(
-                    midbottom=(screen_x, 675 - round(camera_y * 0.16))
-                )
-                surface.blit(self.pillar, rect)
-
         for world_x in (980, 3560, 6120, 8700):
             screen_x = round(world_x - camera_x * 0.20)
             if -self.relief.get_width() < screen_x < SCREEN_WIDTH:
