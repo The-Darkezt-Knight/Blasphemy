@@ -45,6 +45,10 @@ class AudioManager:
         if self.enabled and self.sword_slash is not None:
             self.sword_slash.play()
 
+    def stop_sword_slash(self) -> None:
+        if self.enabled and self.sword_slash is not None:
+            self.sword_slash.stop()
+
     def stop_music(self) -> None:
         if self.enabled:
             pygame.mixer.music.stop()

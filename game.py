@@ -1,5 +1,8 @@
 """Main application loop for the ruined-village prototype."""
 
+import ctypes
+import sys
+
 import pygame
 
 from audio import AudioManager
@@ -15,6 +18,7 @@ from player import Player
 from settings import (
     DEBUG_BACKGROUND_COLOR,
     FPS,
+    FULLSCREEN,
     HITBOX_COLOR,
     PLAYER_ATTACK_HITSTOP,
     PLAYER_HURT_HITSTOP,
@@ -27,11 +31,23 @@ from settings import (
 )
 
 
+def _enable_dpi_awareness() -> None:
+    """Prevent Windows display scaling from magnifying and clipping the window."""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except (AttributeError, OSError):
+        pass
+
+
 class Game:
     def __init__(self) -> None:
+        _enable_dpi_awareness()
         pygame.init()
         pygame.display.set_caption(TITLE)
-        self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+        self.fullscreen = FULLSCREEN
+        self.screen = self._create_display()
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 27)
         self.damage_font = pygame.font.Font(None, 36)
@@ -54,6 +70,12 @@ class Game:
         self.audio = AudioManager()
         self.audio.start_level_music()
 
+    def _create_display(self) -> pygame.Surface:
+        flags = pygame.SCALED | (
+            pygame.FULLSCREEN if self.fullscreen else pygame.RESIZABLE
+        )
+        return pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags)
+
     def run(self) -> None:
         while self.running:
             dt = min(self.clock.tick(FPS) / 1000.0, 0.05)
@@ -72,6 +94,9 @@ class Game:
                     self.running = False
                 elif event.key == pygame.K_F3:
                     self.show_debug = not self.show_debug
+                elif event.key == pygame.K_F11:
+                    self.fullscreen = not self.fullscreen
+                    self.screen = self._create_display()
                 elif self.boss.is_intro_active or self.level_complete:
                     continue
                 elif event.key == pygame.K_SPACE:
@@ -121,6 +146,8 @@ class Game:
             )
             if self.player.just_attacked:
                 self.audio.play_sword_slash()
+            if self.player.attack_cancelled:
+                self.audio.stop_sword_slash()
 
             if self.boss.check_trigger(self.player.rect, self.camera.offset_y):
                 self.player.clear_requests()
@@ -178,6 +205,8 @@ class Game:
 
             self.level.update_checkpoint(self.player.rect, dt)
             player_died = self._handle_falls_and_defeat()
+            if self.player.attack_cancelled:
+                self.audio.stop_sword_slash()
             if player_died:
                 for enemy in self.enemies:
                     enemy.reset()
@@ -212,7 +241,7 @@ class Game:
             knockback_direction=knockback_direction,
         ):
             self._spawn_damage_number(
-                amount,
+                self.player.last_damage_taken,
                 pygame.Vector2(
                     self.player.rect.centerx,
                     self.player.rect.top,
@@ -260,7 +289,9 @@ class Game:
         return False
 
     def _resolve_enemy_body_collisions(self) -> None:
-        """Block grounded overlap without turning body contact into damage."""
+        """Block grounded overlap except while sliding or dashing through enemies."""
+        if self.player.sliding or self.player.dashing:
+            return
         for enemy in self.enemies:
             if (
                 not enemy.active
@@ -368,8 +399,8 @@ class Game:
             f"Enemies active: {sum(enemy.active for enemy in self.enemies)}/{len(self.enemies)}",
             f"King Slime: {self.boss.phase} ({self.boss.health}/{self.boss.max_health})",
             f"FPS: {self.clock.get_fps():.0f}",
-            "Move: A/D | Sprint: Shift | Jump: Space | Slide: Ctrl",
-            "Attack: J / Left Click | Dummy: C | Debug: F3",
+            "Move: A/D | Sprint: Shift | Jump x2: Space | Slide/Dash: Ctrl",
+            "Attack: J / Left Click | Dummy: C | Debug: F3 | Fullscreen: F11",
         ]
         rendered = [self.font.render(line, True, TEXT_COLOR) for line in lines]
         width = max(item.get_width() for item in rendered) + 24
