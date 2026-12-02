@@ -1,4 +1,4 @@
-"""Main application loop for the ruined-village prototype."""
+"""Main application loop for Blasphemy."""
 
 import ctypes
 import math
@@ -11,10 +11,12 @@ from background import RuinedVillageBackground
 from boss import KingSlime
 from camera import Camera
 from combat import resolve_player_melee_attack
+from crypt_background import CryptBackground
 from dummy import TrainingDummy
 from effects import FloatingDamageNumber
 from enemy import create_level_one_enemies
 from level import Level
+from level_two import LevelTwo
 from player import Player
 from settings import (
     DEATH_MODAL_TIMEOUT,
@@ -59,6 +61,7 @@ class Game:
         self.modal_button_font = pygame.font.Font(None, 32)
         self.running = True
         self.state = "menu"
+        self.selected_level = 1
         self.level_complete = False
         self.show_debug = False
         self.damage_numbers: list[FloatingDamageNumber] = []
@@ -68,8 +71,11 @@ class Game:
         self.death_modal_timeout = death_modal_timeout
         self.death_modal_remaining = death_modal_timeout
 
-        self.start_button = pygame.Rect(0, 0, 250, 66)
-        self.start_button.center = (SCREEN_WIDTH // 2, 475)
+        self.level_buttons: dict[int, pygame.Rect] = {}
+        for level_number, center_y in enumerate((270, 335, 400, 465, 530), start=1):
+            button = pygame.Rect(0, 0, 390, 50)
+            button.center = (SCREEN_WIDTH // 2, center_y)
+            self.level_buttons[level_number] = button
         self.death_modal_rect = pygame.Rect(0, 0, 480, 300)
         self.death_modal_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
         self.restart_button = pygame.Rect(0, 0, 320, 50)
@@ -84,8 +90,8 @@ class Game:
         )
         self.menu_background = self._create_menu_background()
 
-        self.background: RuinedVillageBackground | None = None
-        self.level: Level | None = None
+        self.background: RuinedVillageBackground | CryptBackground | None = None
+        self.level: Level | LevelTwo | None = None
         self.player: Player | None = None
         self.dummy: TrainingDummy | None = None
         self.enemies = []
@@ -94,7 +100,7 @@ class Game:
         self.audio: AudioManager | None = None
 
     def _load_game(self) -> None:
-        """Create or reset gameplay resources for a fresh Level 1 run."""
+        """Create or reset gameplay resources for the selected level."""
         self.level_complete = False
         self.damage_numbers.clear()
         self.damage_number_sequence = 0
@@ -102,18 +108,29 @@ class Game:
         self.exit_prompt_remaining = 0.0
         self.death_modal_remaining = self.death_modal_timeout
 
-        self.background = RuinedVillageBackground()
-        self.level = Level()
+        if self.selected_level == 1:
+            self.background = RuinedVillageBackground()
+            self.level = Level()
+            self.dummy = TrainingDummy()
+            self.enemies = create_level_one_enemies()
+            self.boss = KingSlime()
+        else:
+            self.background = CryptBackground()
+            self.level = LevelTwo()
+            self.dummy = None
+            self.enemies = []
+            self.boss = None
+
         self.player = Player(tuple(map(round, self.level.spawn_point)))
-        self.dummy = TrainingDummy()
-        self.enemies = create_level_one_enemies()
-        self.boss = KingSlime()
         self.camera = Camera(self.level.world_width)
         if self.audio is None:
             self.audio = AudioManager()
         else:
             self.audio.stop_sword_slash()
-        self.audio.start_level_music()
+        if self.selected_level == 1:
+            self.audio.start_level_music()
+        else:
+            self.audio.stop_music()
 
     def _create_menu_background(self) -> pygame.Surface:
         background = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
@@ -164,7 +181,11 @@ class Game:
                     continue
                 elif event.key == pygame.K_F3:
                     self.show_debug = not self.show_debug
-                elif self.state != "playing" or self.boss.is_intro_active or self.level_complete:
+                elif (
+                    self.state != "playing"
+                    or (self.boss is not None and self.boss.is_intro_active)
+                    or self.level_complete
+                ):
                     continue
                 elif event.key == pygame.K_SPACE:
                     self.player.request_jump()
@@ -172,14 +193,16 @@ class Game:
                     self.player.request_slide()
                 elif event.key == pygame.K_j:
                     self.player.request_attack()
-                elif event.key == pygame.K_c:
+                elif event.key == pygame.K_c and self.dummy is not None:
                     self.dummy.toggle(
                         self.player.rect, self.player.facing, self.level.world_width
                     )
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if self.state == "menu":
-                    if self.start_button.collidepoint(event.pos):
-                        self._start_game()
+                    for level_number in (1, 2):
+                        if self.level_buttons[level_number].collidepoint(event.pos):
+                            self._start_game(level_number)
+                            break
                 elif self.state == "game_over":
                     if self.restart_button.collidepoint(event.pos):
                         self._restart_game()
@@ -187,12 +210,15 @@ class Game:
                         self._return_to_menu()
                 elif (
                     self.state == "playing"
-                    and not self.boss.is_intro_active
+                    and not (
+                        self.boss is not None and self.boss.is_intro_active
+                    )
                     and not self.level_complete
                 ):
                     self.player.request_attack()
 
-    def _start_game(self) -> None:
+    def _start_game(self, level_number: int) -> None:
+        self.selected_level = level_number
         self._draw_loading_screen()
         self._load_game()
         self.state = "playing"
@@ -213,7 +239,9 @@ class Game:
 
     def _draw_loading_screen(self) -> None:
         self.screen.blit(self.menu_background, (0, 0))
-        message = self.font.render("Loading...", True, (205, 194, 188))
+        message = self.font.render(
+            f"Loading Level {self.selected_level}...", True, (205, 194, 188)
+        )
         self.screen.blit(
             message,
             message.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)),
@@ -245,7 +273,7 @@ class Game:
             return
         self.exit_prompt_remaining = max(0.0, self.exit_prompt_remaining - dt)
 
-        if self.boss.is_intro_active:
+        if self.boss is not None and self.boss.is_intro_active:
             self.player.clear_requests()
             self.boss.update(
                 self.player.rect,
@@ -271,17 +299,22 @@ class Game:
             if self.player.attack_cancelled:
                 self.audio.stop_sword_slash()
 
-            if self.boss.check_trigger(self.player.rect, self.camera.offset_y):
+            if self.boss is not None and self.boss.check_trigger(
+                self.player.rect, self.camera.offset_y
+            ):
                 self.player.clear_requests()
                 self._disable_enemies()
                 return
 
-            self.dummy.update(
-                self.level.collision_rects,
-                dt,
-                one_way_rects=self.level.one_way_platforms,
+            if self.dummy is not None:
+                self.dummy.update(
+                    self.level.collision_rects,
+                    dt,
+                    one_way_rects=self.level.one_way_platforms,
+                )
+            enemies_enabled = self.boss is None or (
+                not self.boss.is_fight_active and not self.boss.defeated
             )
-            enemies_enabled = not self.boss.is_fight_active and not self.boss.defeated
             if enemies_enabled:
                 for enemy in self.enemies:
                     enemy.update(
@@ -290,21 +323,24 @@ class Game:
                         self.level.one_way_platforms,
                         dt,
                     )
-            self.boss.update(
-                self.player.rect,
-                self.level.collision_rects,
-                self.level.one_way_platforms,
-                self.level.ground_segments,
-                self.camera.offset_y,
-                dt,
-            )
+            if self.boss is not None:
+                self.boss.update(
+                    self.player.rect,
+                    self.level.collision_rects,
+                    self.level.one_way_platforms,
+                    self.level.ground_segments,
+                    self.camera.offset_y,
+                    dt,
+                )
 
-            targets = (
-                (self.dummy, *self.enemies, self.boss)
-                if enemies_enabled
-                else (self.dummy, self.boss)
-            )
-            hits = resolve_player_melee_attack(self.player, targets)
+            targets = []
+            if self.dummy is not None:
+                targets.append(self.dummy)
+            if enemies_enabled:
+                targets.extend(self.enemies)
+            if self.boss is not None:
+                targets.append(self.boss)
+            hits = resolve_player_melee_attack(self.player, tuple(targets))
             for hit in hits:
                 self._spawn_damage_number(hit.amount, hit.position)
             if hits:
@@ -321,9 +357,14 @@ class Game:
                         self._damage_player_from(enemy.rect, enemy.damage)
                 self._resolve_enemy_body_collisions()
 
-            boss_hitbox = self.boss.contact_hitbox
-            if boss_hitbox is not None and boss_hitbox.colliderect(self.player.rect):
-                self._damage_player_from(self.boss.rect, self.boss.damage)
+            if self.boss is not None:
+                boss_hitbox = self.boss.contact_hitbox
+                if boss_hitbox is not None and boss_hitbox.colliderect(
+                    self.player.rect
+                ):
+                    self._damage_player_from(self.boss.rect, self.boss.damage)
+
+            self._resolve_level_hazards()
 
             self.level.update_checkpoint(self.player.rect, dt)
             player_died = self._handle_falls_and_defeat()
@@ -335,7 +376,7 @@ class Game:
                 return
 
             if self.level.reached_exit(self.player.rect):
-                if self.boss.defeated:
+                if self.boss is None or self.boss.defeated:
                     self.level_complete = True
                 else:
                     self.exit_prompt_remaining = 1.6
@@ -355,6 +396,14 @@ class Game:
         for enemy in self.enemies:
             enemy.active = False
             enemy.visible = False
+
+    def _resolve_level_hazards(self) -> None:
+        hazard_rects = getattr(self.level, "hazard_rects", ())
+        hazard_damage = getattr(self.level, "hazard_damage", 0)
+        for hazard in hazard_rects:
+            if hazard.colliderect(self.player.rect):
+                self._damage_player_from(hazard, hazard_damage)
+                break
 
     def _damage_player_from(self, source_rect: pygame.Rect, amount: int) -> None:
         knockback_direction = (
@@ -439,19 +488,22 @@ class Game:
         self.level.draw(self.screen, camera_x, camera_y)
         for enemy in self.enemies:
             enemy.draw(self.screen, camera_x, camera_y)
-        self.boss.draw(self.screen, camera_x, camera_y)
-        self.dummy.draw(self.screen, camera_x, camera_y)
+        if self.boss is not None:
+            self.boss.draw(self.screen, camera_x, camera_y)
+        if self.dummy is not None:
+            self.dummy.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
-        foreground_actors = (
+        foreground_actors = [
             self.player.rect,
             *(enemy.rect for enemy in self.enemies if enemy.visible),
-            *((self.boss.rect,) if self.boss.visible else ()),
-        )
+        ]
+        if self.boss is not None and self.boss.visible:
+            foreground_actors.append(self.boss.rect)
         self.level.draw_foreground(
             self.screen,
             camera_x,
             camera_y,
-            actor_rects=foreground_actors,
+            actor_rects=tuple(foreground_actors),
         )
         for damage_number in self.damage_numbers:
             damage_number.draw(
@@ -462,9 +514,14 @@ class Game:
             self._draw_enemy_hitboxes(camera_x, camera_y)
             self._draw_attack_hitbox(camera_x, camera_y)
         self._draw_health_bar()
-        if self.boss.is_hud_visible:
+        if self.boss is not None and self.boss.is_hud_visible:
             self._draw_boss_health_bar()
-        if self.exit_prompt_remaining > 0.0 and not self.boss.defeated and not self.level_complete:
+        if (
+            self.boss is not None
+            and self.exit_prompt_remaining > 0.0
+            and not self.boss.defeated
+            and not self.level_complete
+        ):
             self._draw_exit_prompt()
         if self.show_debug:
             self._draw_debug_panel()
@@ -479,31 +536,62 @@ class Game:
 
         title_shadow = self.menu_title_font.render("BLASPHEMY", True, (3, 3, 5))
         title = self.menu_title_font.render("BLASPHEMY", True, (220, 213, 204))
-        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, 245))
+        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, 115))
         self.screen.blit(title_shadow, title_rect.move(4, 5))
         self.screen.blit(title, title_rect)
 
         subtitle = self.font.render(
-            "A ruined-village tale", True, (145, 135, 132)
+            "Choose where the pilgrimage begins", True, (145, 135, 132)
         )
         self.screen.blit(
             subtitle,
-            subtitle.get_rect(center=(SCREEN_WIDTH // 2, 315)),
+            subtitle.get_rect(center=(SCREEN_WIDTH // 2, 180)),
         )
 
-        self._draw_button(self.start_button, "START", self.menu_button_font)
+        labels = {
+            1: "LEVEL 1  —  RUINED VILLAGE",
+            2: "LEVEL 2  —  FORGOTTEN CRYPT",
+            3: "LEVEL 3  —  LOCKED",
+            4: "LEVEL 4  —  LOCKED",
+            5: "LEVEL 5  —  LOCKED",
+        }
+        for level_number, rect in self.level_buttons.items():
+            self._draw_button(
+                rect,
+                labels[level_number],
+                self.modal_button_font,
+                enabled=level_number <= 2,
+            )
+
+        hint = self.font.render(
+            "Levels 3–5 will unlock in later phases.", True, (112, 105, 112)
+        )
+        self.screen.blit(
+            hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 590))
+        )
 
     def _draw_button(
-        self, rect: pygame.Rect, text: str, font: pygame.font.Font
+        self,
+        rect: pygame.Rect,
+        text: str,
+        font: pygame.font.Font,
+        *,
+        enabled: bool = True,
     ) -> None:
-        hovered = rect.collidepoint(pygame.mouse.get_pos())
-        button_color = (126, 42, 48) if hovered else (83, 31, 37)
-        border_color = (226, 177, 143) if hovered else (153, 116, 101)
+        hovered = enabled and rect.collidepoint(pygame.mouse.get_pos())
+        if enabled:
+            button_color = (126, 42, 48) if hovered else (83, 31, 37)
+            border_color = (226, 177, 143) if hovered else (153, 116, 101)
+            text_color = (242, 232, 218)
+        else:
+            button_color = (32, 31, 38)
+            border_color = (65, 62, 72)
+            text_color = (102, 98, 108)
         shadow_rect = rect.move(0, 5)
         pygame.draw.rect(self.screen, (7, 6, 9), shadow_rect, border_radius=5)
         pygame.draw.rect(self.screen, button_color, rect, border_radius=5)
         pygame.draw.rect(self.screen, border_color, rect, width=2, border_radius=5)
-        label = font.render(text, True, (242, 232, 218))
+        label = font.render(text, True, text_color)
         self.screen.blit(label, label.get_rect(center=rect.center))
 
     def _draw_death_modal(self) -> None:
@@ -600,7 +688,13 @@ class Game:
         self.screen.blit(message, message.get_rect(center=box.center))
 
     def _draw_debug_panel(self) -> None:
+        boss_status = (
+            f"{self.boss.phase} ({self.boss.health}/{self.boss.max_health})"
+            if self.boss is not None
+            else "None"
+        )
         lines = [
+            f"Level: {self.selected_level}",
             f"State: {self.player.state.value}",
             f"World X: {self.player.rect.centerx}/{self.level.world_width}",
             f"Camera X: {self.camera.offset_x}",
@@ -608,7 +702,7 @@ class Game:
             f"Checkpoint: {self.level.active_checkpoint + 1}/{len(self.level.checkpoints)}",
             f"Last fall: {self.player.last_fall_distance}px",
             f"Enemies active: {sum(enemy.active for enemy in self.enemies)}/{len(self.enemies)}",
-            f"King Slime: {self.boss.phase} ({self.boss.health}/{self.boss.max_health})",
+            f"King Slime: {boss_status}",
             f"FPS: {self.clock.get_fps():.0f}",
             "Move: A/D | Sprint: Shift | Jump x2: Space | Slide/Dash: Ctrl",
             "Attack: J / Left Click | Dummy: C | Debug: F3 | Fullscreen: F11",
@@ -625,7 +719,7 @@ class Game:
         self.screen.blit(panel, (16, 16))
 
     def _draw_dummy_hurtbox(self, camera_x: int, camera_y: int) -> None:
-        if not self.dummy.active:
+        if self.dummy is None or not self.dummy.active:
             return
         pygame.draw.rect(
             self.screen,
@@ -665,7 +759,7 @@ class Game:
                     width=2,
                 )
 
-        if self.boss.visible:
+        if self.boss is not None and self.boss.visible:
             pygame.draw.rect(
                 self.screen,
                 (79, 155, 245),
@@ -678,11 +772,12 @@ class Game:
         overlay.fill((5, 7, 8, 165))
         self.screen.blit(overlay, (0, 0))
         title = self.large_font.render("LEVEL COMPLETE", True, TEXT_COLOR)
-        subtitle = self.font.render(
-            "The ruined village continues in the next development phase.",
-            True,
-            TEXT_COLOR,
+        subtitle_text = (
+            "The ruined village continues in the next development phase."
+            if self.selected_level == 1
+            else "You reached the end of the Forgotten Crypt preview."
         )
+        subtitle = self.font.render(subtitle_text, True, TEXT_COLOR)
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
 
