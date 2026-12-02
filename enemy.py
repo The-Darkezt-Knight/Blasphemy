@@ -293,6 +293,10 @@ class Enemy:
     def active_attack_hitbox(self) -> pygame.Rect | None:
         return None
 
+    def consume_active_attack(self) -> None:
+        """Remove a disposable attack after it connects, when applicable."""
+        return
+
     def draw(
         self,
         surface: pygame.Surface,

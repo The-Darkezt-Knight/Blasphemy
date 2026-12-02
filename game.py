@@ -17,6 +17,7 @@ from effects import FloatingDamageNumber
 from enemy import create_level_one_enemies
 from level import Level
 from level_two import LevelTwo
+from level_two_enemies import create_level_two_enemies
 from player import Player
 from settings import (
     DEATH_MODAL_TIMEOUT,
@@ -118,7 +119,7 @@ class Game:
             self.background = CryptBackground()
             self.level = LevelTwo()
             self.dummy = None
-            self.enemies = []
+            self.enemies = create_level_two_enemies()
             self.boss = None
 
         self.player = Player(tuple(map(round, self.level.spawn_point)))
@@ -355,6 +356,7 @@ class Game:
                         self.player.rect
                     ):
                         self._damage_player_from(enemy.rect, enemy.damage)
+                        enemy.consume_active_attack()
                 self._resolve_enemy_body_collisions()
 
             if self.boss is not None:
@@ -464,6 +466,7 @@ class Game:
         for enemy in self.enemies:
             if (
                 not enemy.active
+                or not enemy.visible
                 or not enemy.grounded
                 or not self.player.grounded
                 or not self.player.rect.colliderect(enemy.rect)

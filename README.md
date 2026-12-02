@@ -62,7 +62,7 @@ py -3.13 main.py
 The app opens on a level-selection screen:
 
 - **Level 1 — Ruined Village** is fully playable with its enemy encounters and King Slime.
-- **Level 2 — Forgotten Crypt** is an enemy-free traversal preview built from the new crypt tileset, with a different platform route, pits, spike hazards, and tomb scenery.
+- **Level 2 — Forgotten Crypt** adds Zombies, directional Beasts and Flames, and ambushing Cultists to its platform route, pits, spike hazards, and tomb scenery.
 - Levels 3–5 are visible but remain locked.
 
 ## Controls
