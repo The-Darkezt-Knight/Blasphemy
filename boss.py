@@ -68,6 +68,9 @@ class KingSlime:
     """Terraria-inspired leaping mini-boss guarding the Level 1 exit."""
 
     _cached_assets: tuple[list[pygame.Surface], int] | None = None
+    name = "King Slime"
+    hud_color = (66, 135, 245)
+    exit_prompt = "Defeat King Slime to unlock the exit!"
 
     def __init__(self) -> None:
         if KingSlime._cached_assets is None:
@@ -114,6 +117,15 @@ class KingSlime:
     @property
     def contact_hitbox(self) -> pygame.Rect | None:
         return self.rect if self.phase == "active" and self.active else None
+
+    @property
+    def active_attacks(self) -> tuple[tuple[pygame.Rect, int], ...]:
+        hitbox = self.contact_hitbox
+        return ((hitbox, self.damage),) if hitbox is not None else ()
+
+    @property
+    def camera_shake_offset(self) -> tuple[int, int]:
+        return (0, 0)
 
     def reset(self) -> None:
         """Reset King Slime back to untriggered state (e.g., on player death)."""

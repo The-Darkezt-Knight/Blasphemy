@@ -15,6 +15,7 @@ from crypt_background import CryptBackground
 from dummy import TrainingDummy
 from effects import FloatingDamageNumber
 from enemy import create_level_one_enemies
+from giant_frog_boss import GiantFrog
 from level import Level
 from level_two import LevelTwo
 from level_two_enemies import create_level_two_enemies
@@ -96,7 +97,7 @@ class Game:
         self.player: Player | None = None
         self.dummy: TrainingDummy | None = None
         self.enemies = []
-        self.boss: KingSlime | None = None
+        self.boss: KingSlime | GiantFrog | None = None
         self.camera: Camera | None = None
         self.audio: AudioManager | None = None
 
@@ -120,7 +121,7 @@ class Game:
             self.level = LevelTwo()
             self.dummy = None
             self.enemies = create_level_two_enemies()
-            self.boss = None
+            self.boss = GiantFrog()
 
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.camera = Camera(self.level.world_width)
@@ -360,11 +361,10 @@ class Game:
                 self._resolve_enemy_body_collisions()
 
             if self.boss is not None:
-                boss_hitbox = self.boss.contact_hitbox
-                if boss_hitbox is not None and boss_hitbox.colliderect(
-                    self.player.rect
-                ):
-                    self._damage_player_from(self.boss.rect, self.boss.damage)
+                for boss_hitbox, damage in self.boss.active_attacks:
+                    if boss_hitbox.colliderect(self.player.rect):
+                        self._damage_player_from(self.boss.rect, damage)
+                        break
 
             self._resolve_level_hazards()
 
@@ -487,6 +487,10 @@ class Game:
 
         camera_x = self.camera.offset_x
         camera_y = self.camera.offset_y
+        if self.boss is not None:
+            shake_x, shake_y = self.boss.camera_shake_offset
+            camera_x += shake_x
+            camera_y += shake_y
         self.background.draw(self.screen, camera_x, camera_y)
         self.level.draw(self.screen, camera_x, camera_y)
         for enemy in self.enemies:
@@ -671,9 +675,11 @@ class Game:
         )
         pygame.draw.rect(self.screen, (34, 42, 68), (x, y, width, height))
         health_width = round(width * self.boss.health / self.boss.max_health)
-        pygame.draw.rect(self.screen, (66, 135, 245), (x, y, health_width, height))
+        pygame.draw.rect(
+            self.screen, self.boss.hud_color, (x, y, health_width, height)
+        )
         label = self.font.render(
-            f"King Slime  {self.boss.health}/{self.boss.max_health}",
+            f"{self.boss.name}  {self.boss.health}/{self.boss.max_health}",
             True,
             TEXT_COLOR,
         )
@@ -681,7 +687,7 @@ class Game:
 
     def _draw_exit_prompt(self) -> None:
         message = self.font.render(
-            "Defeat King Slime to unlock the exit!", True, TEXT_COLOR
+            self.boss.exit_prompt, True, TEXT_COLOR
         )
         box = message.get_rect(center=(SCREEN_WIDTH // 2, 86)).inflate(28, 16)
         panel = pygame.Surface(box.size, pygame.SRCALPHA)
@@ -692,7 +698,8 @@ class Game:
 
     def _draw_debug_panel(self) -> None:
         boss_status = (
-            f"{self.boss.phase} ({self.boss.health}/{self.boss.max_health})"
+            f"{self.boss.name}: {self.boss.phase} "
+            f"({self.boss.health}/{self.boss.max_health})"
             if self.boss is not None
             else "None"
         )
@@ -705,7 +712,7 @@ class Game:
             f"Checkpoint: {self.level.active_checkpoint + 1}/{len(self.level.checkpoints)}",
             f"Last fall: {self.player.last_fall_distance}px",
             f"Enemies active: {sum(enemy.active for enemy in self.enemies)}/{len(self.enemies)}",
-            f"King Slime: {boss_status}",
+            f"Boss: {boss_status}",
             f"FPS: {self.clock.get_fps():.0f}",
             "Move: A/D | Sprint: Shift | Jump x2: Space | Slide/Dash: Ctrl",
             "Attack: J / Left Click | Dummy: C | Debug: F3 | Fullscreen: F11",
