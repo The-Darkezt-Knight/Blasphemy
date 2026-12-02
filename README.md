@@ -59,6 +59,8 @@ Run the prototype:
 py -3.13 main.py
 ```
 
+The app opens on the home screen. Click **Start** to load Level 1.
+
 ## Controls
 
 | Action | Key |

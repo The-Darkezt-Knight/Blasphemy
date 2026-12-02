@@ -52,14 +52,31 @@ class Game:
         self.font = pygame.font.Font(None, 27)
         self.damage_font = pygame.font.Font(None, 36)
         self.large_font = pygame.font.Font(None, 64)
+        self.menu_title_font = pygame.font.SysFont("georgia", 96, bold=True)
+        self.menu_button_font = pygame.font.Font(None, 42)
         self.running = True
+        self.state = "menu"
         self.level_complete = False
         self.show_debug = False
         self.damage_numbers: list[FloatingDamageNumber] = []
         self.damage_number_sequence = 0
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
+        self.start_button = pygame.Rect(0, 0, 250, 66)
+        self.start_button.center = (SCREEN_WIDTH // 2, 475)
+        self.menu_background = self._create_menu_background()
 
+        self.background: RuinedVillageBackground | None = None
+        self.level: Level | None = None
+        self.player: Player | None = None
+        self.dummy: TrainingDummy | None = None
+        self.enemies = []
+        self.boss: KingSlime | None = None
+        self.camera: Camera | None = None
+        self.audio: AudioManager | None = None
+
+    def _load_game(self) -> None:
+        """Create gameplay resources only after the player selects Start."""
         self.background = RuinedVillageBackground()
         self.level = Level()
         self.player = Player(tuple(map(round, self.level.spawn_point)))
@@ -69,6 +86,25 @@ class Game:
         self.camera = Camera(self.level.world_width)
         self.audio = AudioManager()
         self.audio.start_level_music()
+
+    def _create_menu_background(self) -> pygame.Surface:
+        background = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        top_color = (8, 10, 17)
+        bottom_color = (29, 18, 20)
+        for y in range(SCREEN_HEIGHT):
+            blend = y / max(1, SCREEN_HEIGHT - 1)
+            color = tuple(
+                round(start + (end - start) * blend)
+                for start, end in zip(top_color, bottom_color)
+            )
+            pygame.draw.line(background, color, (0, y), (SCREEN_WIDTH, y))
+
+        pygame.draw.circle(background, (46, 28, 31), (160, 690), 360)
+        pygame.draw.circle(background, (32, 24, 29), (1130, 720), 430)
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        pygame.draw.rect(overlay, (0, 0, 0, 55), overlay.get_rect(), width=28)
+        background.blit(overlay, (0, 0))
+        return background
 
     def _create_display(self) -> pygame.Surface:
         flags = pygame.SCALED | (
@@ -82,7 +118,8 @@ class Game:
             self._handle_events()
             self._update(dt)
             self._draw()
-        self.audio.stop_music()
+        if self.audio is not None:
+            self.audio.stop_music()
         pygame.quit()
 
     def _handle_events(self) -> None:
@@ -92,11 +129,13 @@ class Game:
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     self.running = False
-                elif event.key == pygame.K_F3:
-                    self.show_debug = not self.show_debug
                 elif event.key == pygame.K_F11:
                     self.fullscreen = not self.fullscreen
                     self.screen = self._create_display()
+                elif self.state == "menu":
+                    continue
+                elif event.key == pygame.K_F3:
+                    self.show_debug = not self.show_debug
                 elif self.boss.is_intro_active or self.level_complete:
                     continue
                 elif event.key == pygame.K_SPACE:
@@ -109,15 +148,30 @@ class Game:
                     self.dummy.toggle(
                         self.player.rect, self.player.facing, self.level.world_width
                     )
-            elif (
-                event.type == pygame.MOUSEBUTTONDOWN
-                and event.button == 1
-                and not self.boss.is_intro_active
-                and not self.level_complete
-            ):
-                self.player.request_attack()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if self.state == "menu":
+                    if self.start_button.collidepoint(event.pos):
+                        self._start_game()
+                elif not self.boss.is_intro_active and not self.level_complete:
+                    self.player.request_attack()
+
+    def _start_game(self) -> None:
+        self._draw_loading_screen()
+        self._load_game()
+        self.state = "playing"
+
+    def _draw_loading_screen(self) -> None:
+        self.screen.blit(self.menu_background, (0, 0))
+        message = self.font.render("Loading...", True, (205, 194, 188))
+        self.screen.blit(
+            message,
+            message.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)),
+        )
+        pygame.display.flip()
 
     def _update(self, dt: float) -> None:
+        if self.state == "menu":
+            return
         if self.hitstop_remaining > 0.0:
             self.hitstop_remaining = max(0.0, self.hitstop_remaining - dt)
             return
@@ -308,6 +362,11 @@ class Game:
             self.player.velocity.x = 0.0
 
     def _draw(self) -> None:
+        if self.state == "menu":
+            self._draw_menu()
+            pygame.display.flip()
+            return
+
         camera_x = self.camera.offset_x
         camera_y = self.camera.offset_y
         self.background.draw(self.screen, camera_x, camera_y)
@@ -346,6 +405,41 @@ class Game:
         if self.level_complete:
             self._draw_level_complete()
         pygame.display.flip()
+
+    def _draw_menu(self) -> None:
+        self.screen.blit(self.menu_background, (0, 0))
+
+        title_shadow = self.menu_title_font.render("BLASPHEMY", True, (3, 3, 5))
+        title = self.menu_title_font.render("BLASPHEMY", True, (220, 213, 204))
+        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, 245))
+        self.screen.blit(title_shadow, title_rect.move(4, 5))
+        self.screen.blit(title, title_rect)
+
+        subtitle = self.font.render(
+            "A ruined-village tale", True, (145, 135, 132)
+        )
+        self.screen.blit(
+            subtitle,
+            subtitle.get_rect(center=(SCREEN_WIDTH // 2, 315)),
+        )
+
+        hovered = self.start_button.collidepoint(pygame.mouse.get_pos())
+        button_color = (126, 42, 48) if hovered else (83, 31, 37)
+        border_color = (226, 177, 143) if hovered else (153, 116, 101)
+        shadow_rect = self.start_button.move(0, 5)
+        pygame.draw.rect(self.screen, (7, 6, 9), shadow_rect, border_radius=5)
+        pygame.draw.rect(
+            self.screen, button_color, self.start_button, border_radius=5
+        )
+        pygame.draw.rect(
+            self.screen,
+            border_color,
+            self.start_button,
+            width=2,
+            border_radius=5,
+        )
+        label = self.menu_button_font.render("START", True, (242, 232, 218))
+        self.screen.blit(label, label.get_rect(center=self.start_button.center))
 
     def _draw_health_bar(self) -> None:
         x, y, width, height = SCREEN_WIDTH - 330, 28, 285, 28
