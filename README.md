@@ -63,7 +63,8 @@ The app opens on a level-selection screen:
 
 - **Level 1 — Ruined Village** is fully playable with its enemy encounters and King Slime.
 - **Level 2 — Forgotten Crypt** adds Zombies, directional Beasts and Flames, ambushing Cultists, and a Giant Frog boss guarding the crypt exit.
-- Levels 3–5 are visible but remain locked.
+- **Level 3 — Bone Ossuary** is an enemy-free terrain preview built around platforming, pits, bone alcoves, pillars, and skull-lined halls.
+- Levels 4–5 are visible but remain locked.
 
 ## Controls
 

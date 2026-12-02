@@ -17,8 +17,10 @@ from effects import FloatingDamageNumber
 from enemy import create_level_one_enemies
 from giant_frog_boss import GiantFrog
 from level import Level
+from level_three import LevelThree
 from level_two import LevelTwo
 from level_two_enemies import create_level_two_enemies
+from ossuary_background import OssuaryBackground
 from player import Player
 from settings import (
     DEATH_MODAL_TIMEOUT,
@@ -92,8 +94,10 @@ class Game:
         )
         self.menu_background = self._create_menu_background()
 
-        self.background: RuinedVillageBackground | CryptBackground | None = None
-        self.level: Level | LevelTwo | None = None
+        self.background: (
+            RuinedVillageBackground | CryptBackground | OssuaryBackground | None
+        ) = None
+        self.level: Level | LevelTwo | LevelThree | None = None
         self.player: Player | None = None
         self.dummy: TrainingDummy | None = None
         self.enemies = []
@@ -116,12 +120,18 @@ class Game:
             self.dummy = TrainingDummy()
             self.enemies = create_level_one_enemies()
             self.boss = KingSlime()
-        else:
+        elif self.selected_level == 2:
             self.background = CryptBackground()
             self.level = LevelTwo()
             self.dummy = None
             self.enemies = create_level_two_enemies()
             self.boss = GiantFrog()
+        else:
+            self.background = OssuaryBackground()
+            self.level = LevelThree()
+            self.dummy = None
+            self.enemies = []
+            self.boss = None
 
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.camera = Camera(self.level.world_width)
@@ -129,7 +139,7 @@ class Game:
             self.audio = AudioManager()
         else:
             self.audio.stop_sword_slash()
-        if self.selected_level == 1:
+        if self.selected_level in (1, 3):
             self.audio.start_level_music()
         else:
             self.audio.stop_music()
@@ -201,7 +211,7 @@ class Game:
                     )
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if self.state == "menu":
-                    for level_number in (1, 2):
+                    for level_number in (1, 2, 3):
                         if self.level_buttons[level_number].collidepoint(event.pos):
                             self._start_game(level_number)
                             break
@@ -558,7 +568,7 @@ class Game:
         labels = {
             1: "LEVEL 1  —  RUINED VILLAGE",
             2: "LEVEL 2  —  FORGOTTEN CRYPT",
-            3: "LEVEL 3  —  LOCKED",
+            3: "LEVEL 3  —  BONE OSSUARY",
             4: "LEVEL 4  —  LOCKED",
             5: "LEVEL 5  —  LOCKED",
         }
@@ -567,11 +577,11 @@ class Game:
                 rect,
                 labels[level_number],
                 self.modal_button_font,
-                enabled=level_number <= 2,
+                enabled=level_number <= 3,
             )
 
         hint = self.font.render(
-            "Levels 3–5 will unlock in later phases.", True, (112, 105, 112)
+            "Levels 4–5 remain locked.", True, (112, 105, 112)
         )
         self.screen.blit(
             hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 590))
@@ -782,11 +792,12 @@ class Game:
         overlay.fill((5, 7, 8, 165))
         self.screen.blit(overlay, (0, 0))
         title = self.large_font.render("LEVEL COMPLETE", True, TEXT_COLOR)
-        subtitle_text = (
-            "The ruined village continues in the next development phase."
-            if self.selected_level == 1
-            else "You reached the end of the Forgotten Crypt preview."
-        )
+        subtitles = {
+            1: "The ruined village continues in the next development phase.",
+            2: "You reached the end of the Forgotten Crypt preview.",
+            3: "You crossed the silent halls of the Bone Ossuary.",
+        }
+        subtitle_text = subtitles[self.selected_level]
         subtitle = self.font.render(subtitle_text, True, TEXT_COLOR)
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
