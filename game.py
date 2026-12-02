@@ -1,6 +1,7 @@
 """Main application loop for the ruined-village prototype."""
 
 import ctypes
+import math
 import sys
 
 import pygame
@@ -16,6 +17,7 @@ from enemy import create_level_one_enemies
 from level import Level
 from player import Player
 from settings import (
+    DEATH_MODAL_TIMEOUT,
     DEBUG_BACKGROUND_COLOR,
     FPS,
     FULLSCREEN,
@@ -42,7 +44,7 @@ def _enable_dpi_awareness() -> None:
 
 
 class Game:
-    def __init__(self) -> None:
+    def __init__(self, *, death_modal_timeout: float = DEATH_MODAL_TIMEOUT) -> None:
         _enable_dpi_awareness()
         pygame.init()
         pygame.display.set_caption(TITLE)
@@ -54,6 +56,7 @@ class Game:
         self.large_font = pygame.font.Font(None, 64)
         self.menu_title_font = pygame.font.SysFont("georgia", 96, bold=True)
         self.menu_button_font = pygame.font.Font(None, 42)
+        self.modal_button_font = pygame.font.Font(None, 32)
         self.running = True
         self.state = "menu"
         self.level_complete = False
@@ -62,8 +65,23 @@ class Game:
         self.damage_number_sequence = 0
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
+        self.death_modal_timeout = death_modal_timeout
+        self.death_modal_remaining = death_modal_timeout
+
         self.start_button = pygame.Rect(0, 0, 250, 66)
         self.start_button.center = (SCREEN_WIDTH // 2, 475)
+        self.death_modal_rect = pygame.Rect(0, 0, 480, 300)
+        self.death_modal_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+        self.restart_button = pygame.Rect(0, 0, 320, 50)
+        self.restart_button.center = (
+            SCREEN_WIDTH // 2,
+            self.death_modal_rect.centery + 18,
+        )
+        self.menu_button = pygame.Rect(0, 0, 320, 50)
+        self.menu_button.center = (
+            SCREEN_WIDTH // 2,
+            self.death_modal_rect.centery + 82,
+        )
         self.menu_background = self._create_menu_background()
 
         self.background: RuinedVillageBackground | None = None
@@ -76,7 +94,14 @@ class Game:
         self.audio: AudioManager | None = None
 
     def _load_game(self) -> None:
-        """Create gameplay resources only after the player selects Start."""
+        """Create or reset gameplay resources for a fresh Level 1 run."""
+        self.level_complete = False
+        self.damage_numbers.clear()
+        self.damage_number_sequence = 0
+        self.hitstop_remaining = 0.0
+        self.exit_prompt_remaining = 0.0
+        self.death_modal_remaining = self.death_modal_timeout
+
         self.background = RuinedVillageBackground()
         self.level = Level()
         self.player = Player(tuple(map(round, self.level.spawn_point)))
@@ -84,7 +109,10 @@ class Game:
         self.enemies = create_level_one_enemies()
         self.boss = KingSlime()
         self.camera = Camera(self.level.world_width)
-        self.audio = AudioManager()
+        if self.audio is None:
+            self.audio = AudioManager()
+        else:
+            self.audio.stop_sword_slash()
         self.audio.start_level_music()
 
     def _create_menu_background(self) -> pygame.Surface:
@@ -136,7 +164,7 @@ class Game:
                     continue
                 elif event.key == pygame.K_F3:
                     self.show_debug = not self.show_debug
-                elif self.boss.is_intro_active or self.level_complete:
+                elif self.state != "playing" or self.boss.is_intro_active or self.level_complete:
                     continue
                 elif event.key == pygame.K_SPACE:
                     self.player.request_jump()
@@ -152,13 +180,36 @@ class Game:
                 if self.state == "menu":
                     if self.start_button.collidepoint(event.pos):
                         self._start_game()
-                elif not self.boss.is_intro_active and not self.level_complete:
+                elif self.state == "game_over":
+                    if self.restart_button.collidepoint(event.pos):
+                        self._restart_game()
+                    elif self.menu_button.collidepoint(event.pos):
+                        self._return_to_menu()
+                elif (
+                    self.state == "playing"
+                    and not self.boss.is_intro_active
+                    and not self.level_complete
+                ):
                     self.player.request_attack()
 
     def _start_game(self) -> None:
         self._draw_loading_screen()
         self._load_game()
         self.state = "playing"
+
+    def _restart_game(self) -> None:
+        self._load_game()
+        self.state = "playing"
+
+    def _return_to_menu(self) -> None:
+        if self.audio is not None:
+            self.audio.stop_sword_slash()
+            self.audio.stop_music()
+        self.level_complete = False
+        self.damage_numbers.clear()
+        self.hitstop_remaining = 0.0
+        self.exit_prompt_remaining = 0.0
+        self.state = "menu"
 
     def _draw_loading_screen(self) -> None:
         self.screen.blit(self.menu_background, (0, 0))
@@ -171,6 +222,23 @@ class Game:
 
     def _update(self, dt: float) -> None:
         if self.state == "menu":
+            return
+        if self.state == "game_over":
+            self.death_modal_remaining = max(0.0, self.death_modal_remaining - dt)
+            if self.death_modal_remaining <= 0.0:
+                self.running = False
+            return
+        if self.state == "dying":
+            self.background.update(dt)
+            self.player.update_death(
+                self.level.collision_rects,
+                self.level.one_way_platforms,
+                dt,
+            )
+            self._update_damage_numbers(dt)
+            if self.player.death_animation_finished:
+                self.death_modal_remaining = self.death_modal_timeout
+                self.state = "game_over"
             return
         if self.hitstop_remaining > 0.0:
             self.hitstop_remaining = max(0.0, self.hitstop_remaining - dt)
@@ -259,19 +327,22 @@ class Game:
 
             self.level.update_checkpoint(self.player.rect, dt)
             player_died = self._handle_falls_and_defeat()
-            if self.player.attack_cancelled:
-                self.audio.stop_sword_slash()
             if player_died:
-                for enemy in self.enemies:
-                    enemy.reset()
-                if not self.boss.defeated:
-                    self.boss.reset()
+                self.player.start_death()
+                if self.player.attack_cancelled:
+                    self.audio.stop_sword_slash()
+                self.state = "dying"
+                return
 
             if self.level.reached_exit(self.player.rect):
                 if self.boss.defeated:
                     self.level_complete = True
                 else:
                     self.exit_prompt_remaining = 1.6
+        self._update_damage_numbers(dt)
+        self.camera.update(self.player.rect, dt)
+
+    def _update_damage_numbers(self, dt: float) -> None:
         for damage_number in self.damage_numbers:
             damage_number.update(dt)
         self.damage_numbers = [
@@ -279,7 +350,6 @@ class Game:
             for damage_number in self.damage_numbers
             if damage_number.alive
         ]
-        self.camera.update(self.player.rect, dt)
 
     def _disable_enemies(self) -> None:
         for enemy in self.enemies:
@@ -329,16 +399,12 @@ class Game:
     def _handle_falls_and_defeat(self) -> bool:
         if self.player.rect.top > PIT_DEATH_Y:
             self.player.take_damage(PIT_DAMAGE, bypass_invulnerability=True)
-            player_died = self.player.health <= 0
-            self.player.respawn(
-                self.level.respawn_point,
-                restore_health=player_died,
-            )
+            if self.player.health <= 0:
+                return True
+            self.player.respawn(self.level.respawn_point, restore_health=False)
             self.camera.reset_vertical()
-            return player_died
-        elif self.player.health <= 0:
-            self.player.respawn(self.level.respawn_point, restore_health=True)
-            self.camera.reset_vertical()
+            return False
+        if self.player.health <= 0:
             return True
         return False
 
@@ -404,6 +470,8 @@ class Game:
             self._draw_debug_panel()
         if self.level_complete:
             self._draw_level_complete()
+        if self.state == "game_over":
+            self._draw_death_modal()
         pygame.display.flip()
 
     def _draw_menu(self) -> None:
@@ -423,23 +491,72 @@ class Game:
             subtitle.get_rect(center=(SCREEN_WIDTH // 2, 315)),
         )
 
-        hovered = self.start_button.collidepoint(pygame.mouse.get_pos())
+        self._draw_button(self.start_button, "START", self.menu_button_font)
+
+    def _draw_button(
+        self, rect: pygame.Rect, text: str, font: pygame.font.Font
+    ) -> None:
+        hovered = rect.collidepoint(pygame.mouse.get_pos())
         button_color = (126, 42, 48) if hovered else (83, 31, 37)
         border_color = (226, 177, 143) if hovered else (153, 116, 101)
-        shadow_rect = self.start_button.move(0, 5)
+        shadow_rect = rect.move(0, 5)
         pygame.draw.rect(self.screen, (7, 6, 9), shadow_rect, border_radius=5)
-        pygame.draw.rect(
-            self.screen, button_color, self.start_button, border_radius=5
-        )
+        pygame.draw.rect(self.screen, button_color, rect, border_radius=5)
+        pygame.draw.rect(self.screen, border_color, rect, width=2, border_radius=5)
+        label = font.render(text, True, (242, 232, 218))
+        self.screen.blit(label, label.get_rect(center=rect.center))
+
+    def _draw_death_modal(self) -> None:
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((5, 7, 10, 175))
+        self.screen.blit(overlay, (0, 0))
+
+        modal_surface = pygame.Surface(self.death_modal_rect.size, pygame.SRCALPHA)
+        modal_surface.fill((14, 15, 22, 240))
+        self.screen.blit(modal_surface, self.death_modal_rect.topleft)
         pygame.draw.rect(
             self.screen,
-            border_color,
-            self.start_button,
+            (153, 116, 101),
+            self.death_modal_rect,
             width=2,
-            border_radius=5,
+            border_radius=8,
         )
-        label = self.menu_button_font.render("START", True, (242, 232, 218))
-        self.screen.blit(label, label.get_rect(center=self.start_button.center))
+
+        title = self.large_font.render("YOU DIED", True, (208, 68, 72))
+        self.screen.blit(
+            title,
+            title.get_rect(
+                center=(SCREEN_WIDTH // 2, self.death_modal_rect.top + 52)
+            ),
+        )
+
+        seconds_left = max(0, math.ceil(self.death_modal_remaining))
+        timer_label = self.font.render(
+            f"Exiting game in {seconds_left}s", True, (205, 194, 188)
+        )
+        self.screen.blit(
+            timer_label,
+            timer_label.get_rect(
+                center=(SCREEN_WIDTH // 2, self.death_modal_rect.top + 96)
+            ),
+        )
+
+        self._draw_button(self.restart_button, "RESTART", self.modal_button_font)
+        self._draw_button(
+            self.menu_button, "RETURN TO MAIN MENU", self.modal_button_font
+        )
+
+        bar_width = self.death_modal_rect.width - 48
+        bar_x = self.death_modal_rect.left + 24
+        bar_y = self.death_modal_rect.bottom - 22
+        pygame.draw.rect(self.screen, (45, 28, 32), (bar_x, bar_y, bar_width, 6))
+        progress = (
+            self.death_modal_remaining / self.death_modal_timeout
+            if self.death_modal_timeout > 0
+            else 0.0
+        )
+        fill_width = round(bar_width * max(0.0, min(1.0, progress)))
+        pygame.draw.rect(self.screen, (177, 48, 57), (bar_x, bar_y, fill_width, 6))
 
     def _draw_health_bar(self) -> None:
         x, y, width, height = SCREEN_WIDTH - 330, 28, 285, 28

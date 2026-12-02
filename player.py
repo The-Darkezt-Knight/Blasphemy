@@ -50,6 +50,7 @@ class PlayerState(str, Enum):
     DASHING = "DASHING"
     ATTACKING = "ATTACKING"
     HURT = "HURT"
+    DEAD = "DEAD"
 
 
 STATE_ANIMATIONS = {
@@ -62,6 +63,7 @@ STATE_ANIMATIONS = {
     PlayerState.DASHING: "slide",
     PlayerState.ATTACKING: "attack",
     PlayerState.HURT: "idle",
+    PlayerState.DEAD: "death",
 }
 
 
@@ -99,6 +101,9 @@ class Player(pygame.sprite.Sprite):
         self.hurt_time_remaining = 0.0
         self.invulnerability_remaining = 0.0
         self.last_damage_taken = 0
+        self.dead = False
+        self.death_time_remaining = 0.0
+        self.death_animation_finished = False
 
         self._jump_requested = False
         self._slide_requested = False
@@ -299,9 +304,62 @@ class Player(pygame.sprite.Sprite):
                 self.grounded = False
         return True
 
+    def start_death(self) -> None:
+        """Enter the non-looping death animation state."""
+        if self.dead:
+            return
+        if self.attacking:
+            self.attack_cancelled = True
+        self.dead = True
+        self.death_animation_finished = False
+        self.sliding = False
+        self.dashing = False
+        self.attacking = False
+        self.just_attacked = False
+        self.hurt_time_remaining = 0.0
+        self.invulnerability_remaining = 0.0
+        self._dash_ghosts.clear()
+        self.clear_requests()
+
+        bottom = self.rect.bottom
+        self.rect.size = (PLAYER_WIDTH, PLAYER_HEIGHT)
+        self.rect.bottom = bottom
+        self.position.update(self.rect.topleft)
+        self.velocity.x = 0.0
+        if self.grounded:
+            self.velocity.y = 0.0
+
+        self.state = PlayerState.DEAD
+        self.animator.play("death", restart=True)
+        self.death_time_remaining = self.animator.duration("death")
+        self.image = self.animator.frame(self.facing)
+
+    def update_death(
+        self,
+        collision_rects: list[pygame.Rect],
+        one_way_rects: list[pygame.Rect],
+        dt: float,
+    ) -> None:
+        """Play the death animation while letting an airborne body settle."""
+        if not self.dead:
+            return
+        self.attack_cancelled = False
+        if not self.grounded:
+            self.velocity.y = min(self.velocity.y + GRAVITY * dt, MAX_FALL_SPEED)
+            self._move_vertical(collision_rects, one_way_rects, dt)
+        self.animator.play("death")
+        self.animator.update(dt)
+        self.image = self.animator.frame(self.facing)
+        self.death_time_remaining = max(0.0, self.death_time_remaining - dt)
+        if self.death_time_remaining <= 0.0:
+            self.death_animation_finished = True
+
     def respawn(self, position: pygame.Vector2, *, restore_health: bool = False) -> None:
         if self.attacking:
             self.attack_cancelled = True
+        self.dead = False
+        self.death_time_remaining = 0.0
+        self.death_animation_finished = False
         self.sliding = False
         self.dashing = False
         self.attacking = False
