@@ -89,19 +89,19 @@ SPIKE_LAYOUT = (
 
 DECORATION_LAYOUT = (
     DecorationSpec("pillar", 360),
-    DecorationSpec("urn", 910, foreground=True),
-    DecorationSpec("sarcophagus", 1500),
-    DecorationSpec("relief", 1960),
-    DecorationSpec("pillar", 2500, 620),
-    DecorationSpec("urn", 3020, 620, foreground=True, flip=True),
-    DecorationSpec("sarcophagus", 3520),
-    DecorationSpec("relief", 4800, 590),
+    DecorationSpec("urn", 980, foreground=True),
+    DecorationSpec("sarcophagus", 1390),
+    DecorationSpec("relief", 1790),
+    DecorationSpec("pillar", 2460, 620),
+    DecorationSpec("urn", 3010, 620, foreground=True, flip=True),
+    DecorationSpec("sarcophagus", 4220),
+    DecorationSpec("relief", 5030, 590),
     DecorationSpec("pillar", 5550),
     DecorationSpec("urn", 6250, foreground=True),
-    DecorationSpec("sarcophagus", 6870, 620, flip=True),
-    DecorationSpec("relief", 7330, 620),
-    DecorationSpec("pillar", 8350),
-    DecorationSpec("urn", 9020, foreground=True, flip=True),
+    DecorationSpec("sarcophagus", 7150, 620, flip=True),
+    DecorationSpec("relief", 7400, 620),
+    DecorationSpec("pillar", 8390),
+    DecorationSpec("urn", 8895, foreground=True, flip=True),
 )
 
 
