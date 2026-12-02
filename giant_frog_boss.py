@@ -641,7 +641,13 @@ class GiantFrog:
 
             rect = image.get_rect()
             rect.centerx = self.rect.centerx - camera_x
-            rect.bottom = self.rect.bottom - camera_y + 4
+            visible_bounds = image.get_bounding_rect(min_alpha=4)
+            rect.top = (
+                self.rect.bottom
+                - camera_y
+                + 4
+                - visible_bounds.bottom
+            )
             if rect.right >= 0 and rect.left <= SCREEN_WIDTH:
                 surface.blit(image, rect)
 
