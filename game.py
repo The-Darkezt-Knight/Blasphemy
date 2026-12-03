@@ -17,6 +17,7 @@ from crypt_background import CryptBackground
 from dummy import TrainingDummy
 from effects import FloatingDamageNumber
 from enemy import create_level_one_enemies
+from final_boss import FinalBoss
 from giant_frog_boss import GiantFrog
 from level import Level
 from level_five import LevelFive
@@ -144,7 +145,7 @@ class Game:
         self.player: Player | None = None
         self.dummy: TrainingDummy | None = None
         self.enemies = []
-        self.boss: KingSlime | GiantFrog | None = None
+        self.boss: KingSlime | GiantFrog | FinalBoss | None = None
         self.camera: Camera | None = None
         self.audio: AudioManager | None = None
 
@@ -189,7 +190,7 @@ class Game:
             self.level = LevelFive()
             self.dummy = None
             self.enemies = create_level_five_enemies()
-            self.boss = None
+            self.boss = FinalBoss()
 
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.camera = Camera(self.level.world_width)
@@ -409,6 +410,7 @@ class Game:
         self.exit_prompt_remaining = max(0.0, self.exit_prompt_remaining - dt)
 
         if self.boss is not None and self.boss.is_intro_active:
+            self.background.update(dt)
             self.player.clear_requests()
             self.boss.update(
                 self.player.rect,
@@ -439,6 +441,8 @@ class Game:
             ):
                 self.player.clear_requests()
                 self._disable_enemies()
+                if hasattr(self.level, "set_boss_arena_locked"):
+                    self.level.set_boss_arena_locked(True)
                 return
 
             if self.dummy is not None:
@@ -467,6 +471,10 @@ class Game:
                     self.camera.offset_y,
                     dt,
                 )
+                if self.boss.defeated and hasattr(
+                    self.level, "set_boss_arena_locked"
+                ):
+                    self.level.set_boss_arena_locked(False)
 
             targets = []
             if self.dummy is not None:
@@ -500,7 +508,7 @@ class Game:
             if self.boss is not None:
                 for boss_hitbox, damage in self.boss.active_attacks:
                     if boss_hitbox.colliderect(self.player.rect):
-                        self._damage_player_from(self.boss.rect, damage)
+                        self._damage_player_from(boss_hitbox, damage)
                         break
 
             self._resolve_level_hazards()
@@ -638,6 +646,8 @@ class Game:
             camera_x += shake_x
             camera_y += shake_y
         self.background.draw(self.screen, camera_x, camera_y)
+        if self.boss is not None and hasattr(self.boss, "draw_background"):
+            self.boss.draw_background(self.screen, camera_x, camera_y)
         self.level.draw(self.screen, camera_x, camera_y)
         for enemy in self.enemies:
             enemy.draw(self.screen, camera_x, camera_y)

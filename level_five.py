@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pygame
 
-from settings import PLAYER_HEIGHT, SCREEN_HEIGHT, SCREEN_WIDTH
+from settings import (
+    FINAL_BOSS_ARENA_LEFT,
+    FINAL_BOSS_GROUND_Y,
+    PLAYER_HEIGHT,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
+)
 
 
 LEVEL_FIVE_WIDTH = 9400
@@ -254,6 +260,13 @@ class LevelFive:
             pygame.Rect(LEVEL_FIVE_WIDTH, 0, 40, SCREEN_HEIGHT),
             pygame.Rect(0, -40, LEVEL_FIVE_WIDTH, 40),
         ]
+        self.boss_arena_locked = False
+        self.boss_barrier = pygame.Rect(
+            FINAL_BOSS_ARENA_LEFT - 18,
+            -40,
+            36,
+            FINAL_BOSS_GROUND_Y + 40,
+        )
 
         self.spawn_point = pygame.Vector2(120, CATACOMB_FLOOR_Y - 72)
         self.checkpoints = [
@@ -328,7 +341,8 @@ class LevelFive:
 
     @property
     def collision_rects(self) -> list[pygame.Rect]:
-        return self.ground_segments + self.boundaries
+        barriers = [self.boss_barrier] if self.boss_arena_locked else []
+        return self.ground_segments + self.boundaries + barriers
 
     @property
     def one_way_platforms(self) -> list[pygame.Rect]:
@@ -364,6 +378,9 @@ class LevelFive:
     def reached_exit(self, player_rect: pygame.Rect) -> bool:
         return player_rect.colliderect(self.exit_rect)
 
+    def set_boss_arena_locked(self, locked: bool) -> None:
+        self.boss_arena_locked = locked
+
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int = 0) -> None:
         viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
         self._draw_stalactites(surface, camera_x, camera_y)
@@ -387,6 +404,37 @@ class LevelFive:
         actor_rects: tuple[pygame.Rect, ...] = (),
     ) -> None:
         self._draw_decorations(surface, camera_x, camera_y, foreground=True)
+        if self.boss_arena_locked:
+            self._draw_boss_barrier(surface, camera_x, camera_y)
+
+    def _draw_boss_barrier(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        screen_x = self.boss_barrier.centerx - camera_x
+        top = 72 - camera_y
+        bottom = FINAL_BOSS_GROUND_Y - camera_y
+        if screen_x < -60 or screen_x > SCREEN_WIDTH + 60:
+            return
+
+        height = max(1, bottom - top)
+        curtain = pygame.Surface((68, height), pygame.SRCALPHA)
+        pulse = pygame.time.get_ticks() * 0.006
+        for y in range(0, height, 12):
+            sway = round(math.sin(pulse + y * 0.055) * 7)
+            alpha = 125 + round(45 * math.sin(pulse * 0.8 + y * 0.031))
+            pygame.draw.circle(
+                curtain,
+                (142, 12, 25, max(70, min(190, alpha))),
+                (34 + sway, y),
+                18,
+            )
+            pygame.draw.circle(
+                curtain,
+                (225, 35, 45, 95),
+                (30 + sway, y + 3),
+                7,
+            )
+        surface.blit(curtain, (screen_x - 34, top))
 
     def _draw_ground_segment(
         self,
