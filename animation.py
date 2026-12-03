@@ -15,6 +15,7 @@ class AnimationSpec:
     prefix: str
     fps: float
     loop: bool = True
+    max_frames: int | None = None
 
 
 ANIMATION_SPECS = {
@@ -22,9 +23,17 @@ ANIMATION_SPECS = {
     "walk": AnimationSpec("walk", "walk", 10),
     "run": AnimationSpec("run", "run", 12),
     "jump": AnimationSpec("jump and fall", "jump", 10, loop=False),
+    "crouch": AnimationSpec("crouch", "WarriorManCrouch", 14, loop=False, max_frames=3),
     "slide": AnimationSpec("slide", "slide", 20, loop=False),
-    # Loaded now so combat and death states can use them in later phases.
     "attack": AnimationSpec("attack", "attack", 14, loop=False),
+    "attack2": AnimationSpec("attack", "WarriorManAttack2", 14, loop=False),
+    "attack3": AnimationSpec("attack", "WarriorManAttack3", 15, loop=False),
+    "crouch_attack": AnimationSpec(
+        "attack/crouch_attack", "WarriorManCrouchAttack", 16, loop=False
+    ),
+    "jump_attack": AnimationSpec(
+        "attack/jump_attack", "WarriorManJumpAttack", 16, loop=False
+    ),
     "death": AnimationSpec("death", "death", 10, loop=False),
 }
 
@@ -51,6 +60,8 @@ class AnimationController:
     def _load_frames(self, spec: AnimationSpec) -> list[pygame.Surface]:
         folder = self.root / spec.folder
         paths = sorted(folder.glob(f"{spec.prefix}_*.png"), key=_frame_number)
+        if spec.max_frames is not None:
+            paths = paths[: spec.max_frames]
         if not paths:
             raise FileNotFoundError(
                 f"No frames found for '{spec.prefix}' in {folder.as_posix()}"

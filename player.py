@@ -6,12 +6,18 @@ import pygame
 
 from animation import AnimationController
 from settings import (
-    ATTACK_ACTIVE_FRAME_INDEX,
+    ATTACK_2_DAMAGE,
+    ATTACK_3_DAMAGE,
     ATTACK_BODY_OVERLAP,
+    ATTACK_COMBO_WINDOW,
     ATTACK_COOLDOWN,
+    ATTACK_DAMAGE,
     ATTACK_HEIGHT,
     ATTACK_LUNGE_SPEED,
     ATTACK_RANGE,
+    CROUCH_ATTACK_DAMAGE,
+    CROUCH_JUMP_SCALE,
+    CROUCH_WALK_SPEED,
     DASH_COOLDOWN,
     DASH_DURATION,
     DASH_SPEED,
@@ -19,11 +25,13 @@ from settings import (
     EVADE_DAMAGE_MULTIPLIER,
     FALL_DAMAGE_TIERS,
     GRAVITY,
+    JUMP_ATTACK_DAMAGE,
     JUMP_SPEED,
     MAX_AIR_DASHES,
     MAX_AIR_JUMPS,
     MAX_FALL_SPEED,
     MAX_HEALTH,
+    PLAYER_CROUCH_HEIGHT,
     PLAYER_HEIGHT,
     PLAYER_HURT_DURATION,
     PLAYER_HURT_KNOCKBACK_X,
@@ -44,11 +52,14 @@ class PlayerState(str, Enum):
     IDLE = "IDLE"
     WALKING = "WALKING"
     RUNNING = "RUNNING"
+    CROUCHING = "CROUCHING"
     JUMPING = "JUMPING"
     FALLING = "FALLING"
     SLIDING = "SLIDING"
     DASHING = "DASHING"
     ATTACKING = "ATTACKING"
+    CROUCH_ATTACKING = "CROUCH_ATTACKING"
+    JUMP_ATTACKING = "JUMP_ATTACKING"
     HURT = "HURT"
     DEAD = "DEAD"
 
@@ -57,13 +68,33 @@ STATE_ANIMATIONS = {
     PlayerState.IDLE: "idle",
     PlayerState.WALKING: "walk",
     PlayerState.RUNNING: "run",
+    PlayerState.CROUCHING: "crouch",
     PlayerState.JUMPING: "jump",
     PlayerState.FALLING: "jump",
     PlayerState.SLIDING: "slide",
     PlayerState.DASHING: "slide",
     PlayerState.ATTACKING: "attack",
+    PlayerState.CROUCH_ATTACKING: "crouch_attack",
+    PlayerState.JUMP_ATTACKING: "jump_attack",
     PlayerState.HURT: "idle",
     PlayerState.DEAD: "death",
+}
+
+
+ATTACK_SPECS = {
+    "attack": {"active_frames": (3,), "damage": ATTACK_DAMAGE, "lunge": True},
+    "attack2": {"active_frames": (1,), "damage": ATTACK_2_DAMAGE, "lunge": True},
+    "attack3": {"active_frames": (2,), "damage": ATTACK_3_DAMAGE, "lunge": True},
+    "crouch_attack": {
+        "active_frames": (3,),
+        "damage": CROUCH_ATTACK_DAMAGE,
+        "lunge": False,
+    },
+    "jump_attack": {
+        "active_frames": (3, 7),
+        "damage": JUMP_ATTACK_DAMAGE,
+        "lunge": False,
+    },
 }
 
 
@@ -86,6 +117,7 @@ class Player(pygame.sprite.Sprite):
         self.sliding = False
         self.slide_time_remaining = 0.0
         self.slide_cooldown_remaining = 0.0
+        self.crouching = False
         self.dashing = False
         self.dash_time_remaining = 0.0
         self.dash_cooldown_remaining = 0.0
@@ -93,6 +125,12 @@ class Player(pygame.sprite.Sprite):
         self.air_dashes_remaining = MAX_AIR_DASHES
         self._dash_ghosts: list[tuple[pygame.Surface, pygame.Vector2, float]] = []
         self.attacking = False
+        self.attack_kind = "attack"
+        self.combo_step = 1
+        self.combo_window_remaining = 0.0
+        self._combo_buffered = False
+        self._jump_second_hit_started = False
+        self._finish_jump_attack_after_hit = False
         self.just_attacked = False
         self.attack_cancelled = False
         self.attack_id = 0
@@ -100,6 +138,8 @@ class Player(pygame.sprite.Sprite):
         self.attack_cooldown_remaining = 0.0
         self.hurt_time_remaining = 0.0
         self.invulnerability_remaining = 0.0
+        self.slow_time_remaining = 0.0
+        self.slow_multiplier = 1.0
         self.last_damage_taken = 0
         self.dead = False
         self.death_time_remaining = 0.0
@@ -125,6 +165,15 @@ class Player(pygame.sprite.Sprite):
         self._slide_requested = False
         self._attack_requested = False
 
+    def apply_slow(self, duration: float, multiplier: float) -> None:
+        """Temporarily reduce player movement speed."""
+        if self.dead or self.health <= 0:
+            return
+        self.slow_time_remaining = max(self.slow_time_remaining, duration)
+        self.slow_multiplier = min(
+            self.slow_multiplier, max(0.2, min(1.0, multiplier))
+        )
+
     def update(
         self,
         keys: pygame.key.ScancodeWrapper,
@@ -136,6 +185,9 @@ class Player(pygame.sprite.Sprite):
         one_way_rects = one_way_rects or []
         self.just_attacked = False
         self.attack_cancelled = False
+        if self._finish_jump_attack_after_hit:
+            self._finish_jump_attack_after_hit = False
+            self._finish_attack(allow_combo=False)
         was_grounded = self.grounded
         if not was_grounded:
             if self._fall_peak_y is None:
@@ -152,10 +204,18 @@ class Player(pygame.sprite.Sprite):
         self.attack_cooldown_remaining = max(
             0.0, self.attack_cooldown_remaining - dt
         )
+        self.combo_window_remaining = max(
+            0.0, self.combo_window_remaining - dt
+        )
+        if self.combo_window_remaining <= 0.0 and not self.attacking:
+            self.combo_step = 1
         self.hurt_time_remaining = max(0.0, self.hurt_time_remaining - dt)
         self.invulnerability_remaining = max(
             0.0, self.invulnerability_remaining - dt
         )
+        self.slow_time_remaining = max(0.0, self.slow_time_remaining - dt)
+        if self.slow_time_remaining <= 0.0:
+            self.slow_multiplier = 1.0
         self._dash_ghosts = [
             (ghost_image, pos, life - dt)
             for ghost_image, pos, life in self._dash_ghosts
@@ -166,6 +226,7 @@ class Player(pygame.sprite.Sprite):
             keys[pygame.K_a] or keys[pygame.K_LEFT]
         )
         sprinting = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
+        holding_crouch = bool(keys[pygame.K_c])
 
         if self.hurt_time_remaining > 0.0:
             self._attack_requested = False
@@ -179,10 +240,40 @@ class Player(pygame.sprite.Sprite):
                     self._try_start_dash(direction)
             self._slide_requested = False
 
+            if (
+                self._jump_requested
+                and self.attacking
+                and not self.sliding
+                and not self.dashing
+            ):
+                can_jump_from_attack = (
+                    self.grounded
+                    and (not self.crouching or self._can_stand(collision_rects))
+                ) or (not self.grounded and self.air_jumps_remaining > 0)
+                if can_jump_from_attack:
+                    self.attack_cancelled = True
+                    self._finish_attack(allow_combo=False)
+                    self._attack_requested = False
+
+            if (
+                holding_crouch
+                and self.grounded
+                and not self.crouching
+                and not self.sliding
+                and not self.dashing
+                and not self.attacking
+            ):
+                self._start_crouch()
+            elif self.crouching and (
+                not self.grounded
+                or (not holding_crouch and not self.attacking and not self.sliding)
+            ):
+                self._stop_crouch(collision_rects)
+
             if self.sliding or self.dashing:
                 self._attack_requested = False
             elif self._attack_requested:
-                self._try_start_attack()
+                self._try_start_attack(holding_crouch)
         self._attack_requested = False
 
         if self.hurt_time_remaining > 0.0:
@@ -196,14 +287,36 @@ class Player(pygame.sprite.Sprite):
             self.velocity.x = self.facing * SLIDE_SPEED
             self._jump_requested = False
         elif self.attacking:
-            self.velocity.x = (
-                self.facing * ATTACK_LUNGE_SPEED
-                if self.animator.frame_index <= 1
-                else 0
-            )
+            if self.attack_kind == "jump_attack":
+                if direction:
+                    speed = (SPRINT_SPEED if sprinting else WALK_SPEED) * self.slow_multiplier
+                    self.velocity.x = direction * speed
+                else:
+                    self.velocity.x *= max(0.0, 1.0 - 2.0 * dt)
+            elif ATTACK_SPECS[self.attack_kind]["lunge"]:
+                self.velocity.x = (
+                    self.facing * ATTACK_LUNGE_SPEED
+                    if self.animator.frame_index <= 1
+                    else 0
+                )
+            else:
+                self.velocity.x = 0.0
             self._jump_requested = False
+        elif self.crouching:
+            self.velocity.x = direction * CROUCH_WALK_SPEED * self.slow_multiplier
+            if direction:
+                self.facing = direction
+            if (
+                self._jump_requested
+                and self.grounded
+                and self._can_stand(collision_rects)
+            ):
+                self._stop_crouch(collision_rects)
+                self.velocity.y = -JUMP_SPEED * CROUCH_JUMP_SCALE
+                self.grounded = False
+                self.air_jumps_remaining = 0
         else:
-            speed = SPRINT_SPEED if sprinting else WALK_SPEED
+            speed = (SPRINT_SPEED if sprinting else WALK_SPEED) * self.slow_multiplier
             self.velocity.x = direction * speed
             if direction:
                 self.facing = direction
@@ -247,7 +360,9 @@ class Player(pygame.sprite.Sprite):
             if not self.grounded:
                 self._finish_slide(collision_rects)
             elif self.slide_time_remaining <= 0:
-                if self._can_stand(collision_rects):
+                if holding_crouch:
+                    self._finish_slide_to_crouch()
+                elif self._can_stand(collision_rects):
                     self._finish_slide(collision_rects)
                 else:
                     # Remain low if a future level contains a low ceiling.
@@ -256,11 +371,34 @@ class Player(pygame.sprite.Sprite):
         if self.attacking:
             self.attack_time_remaining -= dt
             if self.attack_time_remaining <= 0:
-                self._finish_attack()
+                self._finish_attack(allow_combo=True, holding_crouch=holding_crouch)
+
+        if self.crouching and not self.attacking and not holding_crouch:
+            self._stop_crouch(collision_rects)
 
         self._update_state(direction, sprinting)
-        self.animator.play(STATE_ANIMATIONS[self.state])
+        self.animator.play(self._desired_animation())
         self.animator.update(dt)
+
+        if self.attacking and self.attack_kind == "jump_attack":
+            if (
+                self.animator.frame_index >= 7
+                and not self._jump_second_hit_started
+            ):
+                self._jump_second_hit_started = True
+                self.attack_id += 1
+                self.just_attacked = True
+            if self.grounded:
+                if (
+                    self.animator.frame_index
+                    in ATTACK_SPECS["jump_attack"]["active_frames"]
+                ):
+                    self._finish_jump_attack_after_hit = True
+                else:
+                    self._finish_attack(allow_combo=False)
+                    self._update_state(direction, sprinting)
+                    self.animator.play(self._desired_animation())
+
         self.image = self.animator.frame(self.facing)
 
     def _apply_fall_damage(self, distance: float) -> None:
@@ -312,12 +450,21 @@ class Player(pygame.sprite.Sprite):
             self.attack_cancelled = True
         self.dead = True
         self.death_animation_finished = False
+        self.crouching = False
         self.sliding = False
         self.dashing = False
         self.attacking = False
+        self.attack_kind = "attack"
+        self.combo_step = 1
+        self.combo_window_remaining = 0.0
+        self._combo_buffered = False
+        self._jump_second_hit_started = False
+        self._finish_jump_attack_after_hit = False
         self.just_attacked = False
         self.hurt_time_remaining = 0.0
         self.invulnerability_remaining = 0.0
+        self.slow_time_remaining = 0.0
+        self.slow_multiplier = 1.0
         self._dash_ghosts.clear()
         self.clear_requests()
 
@@ -360,9 +507,16 @@ class Player(pygame.sprite.Sprite):
         self.dead = False
         self.death_time_remaining = 0.0
         self.death_animation_finished = False
+        self.crouching = False
         self.sliding = False
         self.dashing = False
         self.attacking = False
+        self.attack_kind = "attack"
+        self.combo_step = 1
+        self.combo_window_remaining = 0.0
+        self._combo_buffered = False
+        self._jump_second_hit_started = False
+        self._finish_jump_attack_after_hit = False
         self.just_attacked = False
         self.rect.size = (PLAYER_WIDTH, PLAYER_HEIGHT)
         self.rect.topleft = (round(position.x), round(position.y))
@@ -379,10 +533,31 @@ class Player(pygame.sprite.Sprite):
         self.attack_cooldown_remaining = 0.0
         self.hurt_time_remaining = 0.0
         self.invulnerability_remaining = PLAYER_INVULNERABILITY_DURATION
+        self.slow_time_remaining = 0.0
+        self.slow_multiplier = 1.0
         self._fall_peak_y = None
         self.state = PlayerState.FALLING
         if restore_health:
             self.health = self.max_health
+
+    def _start_crouch(self) -> None:
+        bottom = self.rect.bottom
+        self.rect.height = PLAYER_CROUCH_HEIGHT
+        self.rect.bottom = bottom
+        self.position.update(self.rect.topleft)
+        self.crouching = True
+        self.combo_step = 1
+        self.combo_window_remaining = 0.0
+        self.animator.play("crouch", restart=True)
+
+    def _stop_crouch(self, collision_rects: list[pygame.Rect]) -> None:
+        if not self.crouching or not self._can_stand(collision_rects):
+            return
+        bottom = self.rect.bottom
+        self.rect.height = PLAYER_HEIGHT
+        self.rect.bottom = bottom
+        self.position.update(self.rect.topleft)
+        self.crouching = False
 
     def _try_start_slide(self, direction: int = 0) -> None:
         if (
@@ -394,10 +569,11 @@ class Player(pygame.sprite.Sprite):
 
         if self.attacking:
             self.attack_cancelled = True
-            self._finish_attack()
+            self._finish_attack(allow_combo=False)
             if direction:
                 self.facing = direction
 
+        self.crouching = False
         bottom = self.rect.bottom
         self.rect.height = PLAYER_SLIDE_HEIGHT
         self.rect.bottom = bottom
@@ -405,6 +581,21 @@ class Player(pygame.sprite.Sprite):
         self.sliding = True
         self.slide_time_remaining = SLIDE_DURATION
         self.animator.play("slide", restart=True)
+
+    def _finish_slide_to_crouch(self) -> None:
+        bottom = self.rect.bottom
+        self.rect.height = PLAYER_CROUCH_HEIGHT
+        self.rect.bottom = bottom
+        self.position.update(self.rect.topleft)
+        self.sliding = False
+        self.slide_time_remaining = 0.0
+        self.slide_cooldown_remaining = SLIDE_COOLDOWN
+        self.crouching = True
+        self.animator.play("crouch", restart=True)
+        # Snap directly into the low crouch frame when transitioning from slide.
+        self.animator.frame_position = float(
+            self.animator.frame_count("crouch") - 1
+        )
 
     def _try_start_dash(self, direction: int = 0) -> None:
         if (
@@ -418,11 +609,12 @@ class Player(pygame.sprite.Sprite):
 
         if self.attacking:
             self.attack_cancelled = True
-            self._finish_attack()
+            self._finish_attack(allow_combo=False)
 
         if direction:
             self.facing = direction
 
+        self.crouching = False
         self.dashing = True
         self.air_dashes_remaining -= 1
         self.dash_time_remaining = DASH_DURATION
@@ -443,25 +635,80 @@ class Player(pygame.sprite.Sprite):
             (ghost, pygame.Vector2(self.rect.centerx, self.rect.bottom), 0.14)
         )
 
-    def _try_start_attack(self) -> None:
-        if (
-            self.attacking
-            or self.sliding
-            or self.dashing
-            or self.attack_cooldown_remaining > 0
-        ):
+    def _try_start_attack(self, holding_crouch: bool = False) -> None:
+        if self.sliding or self.dashing:
             return
+        if self.attacking:
+            if (
+                self.attack_kind in ("attack", "attack2")
+                and self.grounded
+                and not holding_crouch
+            ):
+                self._combo_buffered = True
+            return
+        if self.attack_cooldown_remaining > 0:
+            return
+
+        if not self.grounded:
+            kind = "jump_attack"
+        elif self.crouching or holding_crouch:
+            if not self.crouching:
+                self._start_crouch()
+            kind = "crouch_attack"
+        elif self.combo_step == 2 and self.combo_window_remaining > 0.0:
+            kind = "attack2"
+        elif self.combo_step == 3 and self.combo_window_remaining > 0.0:
+            kind = "attack3"
+        else:
+            kind = "attack"
+        self._begin_attack(kind)
+
+    def _begin_attack(self, kind: str) -> None:
         self.attacking = True
+        self.attack_kind = kind
         self.just_attacked = True
         self.attack_id += 1
-        self.attack_time_remaining = self.animator.duration("attack")
-        self.velocity.x = 0
-        self.animator.play("attack", restart=True)
+        self._combo_buffered = False
+        self._jump_second_hit_started = False
+        self._finish_jump_attack_after_hit = False
+        self.attack_time_remaining = self.animator.duration(kind)
+        if kind != "jump_attack":
+            self.velocity.x = 0.0
+        self.animator.play(kind, restart=True)
+        if kind in ("attack", "attack2", "attack3"):
+            self.combo_step = {"attack": 1, "attack2": 2, "attack3": 3}[kind]
+        else:
+            self.combo_step = 1
+            self.combo_window_remaining = 0.0
 
-    def _finish_attack(self) -> None:
+    def _finish_attack(
+        self, *, allow_combo: bool = True, holding_crouch: bool = False
+    ) -> None:
+        finished_kind = self.attack_kind
         self.attacking = False
         self.attack_time_remaining = 0.0
         self.attack_cooldown_remaining = ATTACK_COOLDOWN
+        self._finish_jump_attack_after_hit = False
+
+        if allow_combo and self.grounded and not holding_crouch:
+            if finished_kind == "attack":
+                if self._combo_buffered:
+                    self._begin_attack("attack2")
+                    return
+                self.combo_step = 2
+                self.combo_window_remaining = ATTACK_COMBO_WINDOW
+                return
+            if finished_kind == "attack2":
+                if self._combo_buffered:
+                    self._begin_attack("attack3")
+                    return
+                self.combo_step = 3
+                self.combo_window_remaining = ATTACK_COMBO_WINDOW
+                return
+
+        self._combo_buffered = False
+        self.combo_step = 1
+        self.combo_window_remaining = 0.0
 
     def _finish_slide(self, collision_rects: list[pygame.Rect]) -> None:
         if not self._can_stand(collision_rects):
@@ -541,14 +788,23 @@ class Player(pygame.sprite.Sprite):
                     self.grounded = True
 
     def _update_state(self, direction: int, sprinting: bool) -> None:
-        if self.attacking:
-            self.state = PlayerState.ATTACKING
+        if self.dead:
+            self.state = PlayerState.DEAD
+        elif self.attacking:
+            if self.attack_kind == "crouch_attack":
+                self.state = PlayerState.CROUCH_ATTACKING
+            elif self.attack_kind == "jump_attack":
+                self.state = PlayerState.JUMP_ATTACKING
+            else:
+                self.state = PlayerState.ATTACKING
         elif self.dashing:
             self.state = PlayerState.DASHING
         elif self.sliding:
             self.state = PlayerState.SLIDING
         elif self.hurt_time_remaining > 0.0:
             self.state = PlayerState.HURT
+        elif self.crouching:
+            self.state = PlayerState.CROUCHING
         elif not self.grounded:
             self.state = (
                 PlayerState.JUMPING if self.velocity.y < 0 else PlayerState.FALLING
@@ -559,6 +815,15 @@ class Player(pygame.sprite.Sprite):
             self.state = PlayerState.RUNNING
         else:
             self.state = PlayerState.WALKING
+
+    def _desired_animation(self) -> str:
+        if self.attacking:
+            return self.attack_kind
+        return STATE_ANIMATIONS[self.state]
+
+    @property
+    def current_attack_damage(self) -> int:
+        return int(ATTACK_SPECS[self.attack_kind]["damage"])
 
     @property
     def attack_hitbox(self) -> pygame.Rect | None:
@@ -574,8 +839,11 @@ class Player(pygame.sprite.Sprite):
 
     @property
     def active_attack_hitbox(self) -> pygame.Rect | None:
-        """Return the sword's live damage area only on the active strike frame."""
-        if not self.attacking or self.animator.frame_index != ATTACK_ACTIVE_FRAME_INDEX:
+        """Return the sword's live damage area only on active strike frames."""
+        if not self.attacking:
+            return None
+        active_frames = ATTACK_SPECS[self.attack_kind]["active_frames"]
+        if self.animator.frame_index not in active_frames:
             return None
         return self.attack_hitbox
 
@@ -597,13 +865,17 @@ class Player(pygame.sprite.Sprite):
             and int(self.invulnerability_remaining * 18) % 2 == 0
         ):
             return
-        image_rect = self.image.get_rect(
+        image = self.image
+        if self.slow_time_remaining > 0.0:
+            image = image.copy()
+            image.fill((155, 195, 255, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        image_rect = image.get_rect(
             midbottom=(
                 self.rect.centerx - camera_x,
                 self.rect.bottom - camera_y + PLAYER_SPRITE_FOOT_OFFSET,
             )
         )
-        surface.blit(self.image, image_rect)
+        surface.blit(image, image_rect)
 
 
 

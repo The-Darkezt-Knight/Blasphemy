@@ -75,7 +75,7 @@ DECORATION_LAYOUT: tuple[DecorationSpec, ...] = ()
 
 
 class LevelThree:
-    """An enemy-free traversal through a buried bone ossuary."""
+    """Buried bone ossuary geometry, checkpoints, and exit portal."""
 
     hazard_damage = 0
 
@@ -130,7 +130,19 @@ class LevelThree:
             midbottom=(self.exit_rect.centerx, OSSUARY_FLOOR_Y + 5)
         )
 
-        checkpoint = self._load_scaled(root / "lvl3_skull_pile.png")
+        checkpoint_raw = pygame.image.load(
+            root / "lvl3_skull_pile.png"
+        ).convert_alpha()
+        checkpoint_cropped = checkpoint_raw.subsurface(
+            checkpoint_raw.get_bounding_rect(min_alpha=4)
+        ).copy()
+        checkpoint = pygame.transform.scale(
+            checkpoint_cropped,
+            (
+                checkpoint_cropped.get_width() * 2,
+                checkpoint_cropped.get_height() * 2,
+            ),
+        )
         self.checkpoint_inactive = checkpoint.copy()
         self.checkpoint_inactive.fill(
             (83, 73, 78, 185), special_flags=pygame.BLEND_RGBA_MULT
@@ -261,7 +273,7 @@ class LevelThree:
             rect = image.get_rect(
                 midbottom=(
                     round(checkpoint.x - camera_x),
-                    round(checkpoint.y + 72 - camera_y + 5),
+                    round(checkpoint.y + 72 - camera_y + 2),
                 )
             )
             if rect.right < 0 or rect.left > SCREEN_WIDTH:

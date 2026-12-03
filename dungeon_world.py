@@ -5,18 +5,18 @@ import random
 
 import pygame
 
-from settings import SCREEN_HEIGHT, SCREEN_WIDTH
+from settings import PLAYER_HEIGHT, SCREEN_HEIGHT, SCREEN_WIDTH
 
 
 ASSET_ROOT = (
     Path("animations") / "new assets" / "level 2 and 3 assets"
 )
-WALL_CELL = (178, 190)
-WALL_OVERLAP = 4
-WALL_STEP = (
-    WALL_CELL[0] - WALL_OVERLAP,
-    WALL_CELL[1] - WALL_OVERLAP,
-)
+GROUND_TILE_SIZE = 64
+WALL_CELL = (GROUND_TILE_SIZE, GROUND_TILE_SIZE)
+WALL_OVERLAP = 0
+WALL_STEP = (GROUND_TILE_SIZE, GROUND_TILE_SIZE)
+TRAP_HEIGHT = max(12, PLAYER_HEIGHT // 4)
+TRAP_WIDTH = 12
 BACKGROUND_WALL_CELL = (122, 130)
 BACKGROUND_WALL_OVERLAP = 10
 BACKGROUND_WALL_STEP = (
@@ -75,6 +75,55 @@ def _fit_background_tile(image: pygame.Surface) -> pygame.Surface:
         )
     ).copy()
     return _fit(source, BACKGROUND_WALL_CELL)
+
+
+def _clean_solid_brick_tile(number: int, size: int = GROUND_TILE_SIZE) -> pygame.Surface:
+    """Crop outer halo and composite brick artwork onto dark opaque mortar."""
+    raw = pygame.image.load(_asset_path(number)).convert_alpha()
+    inset = 5
+    cropped = raw.subsurface(
+        pygame.Rect(
+            inset,
+            inset,
+            raw.get_width() - inset * 2,
+            raw.get_height() - inset * 2,
+        )
+    )
+    solid = pygame.Surface(cropped.get_size())
+    solid.fill((14, 20, 24))
+    solid.blit(cropped, (0, 0))
+    return pygame.transform.smoothscale(solid, (size, size)).convert()
+
+
+def _build_ground_cap_tile(
+    base_tile: pygame.Surface,
+    cap_number: int,
+    size: int = GROUND_TILE_SIZE,
+) -> pygame.Surface:
+    """Place a clean horizontal stone floor cap flush at the top of a 64x64 brick tile."""
+    raw = pygame.image.load(_asset_path(cap_number)).convert_alpha()
+    cap_source = raw.subsurface(
+        pygame.Rect(4, 2, raw.get_width() - 8, 18)
+    )
+    solid_cap = pygame.Surface(cap_source.get_size())
+    solid_cap.fill((14, 20, 24))
+    solid_cap.blit(cap_source, (0, 0))
+    cap_height = 16
+    cap = pygame.transform.smoothscale(solid_cap, (size, cap_height)).convert()
+
+    tile = base_tile.copy()
+    tile.blit(cap, (0, 0))
+    pygame.draw.line(tile, (12, 17, 21), (0, cap_height), (size - 1, cap_height), 2)
+    return tile
+
+
+def _build_clean_spike(width: int = TRAP_WIDTH, height: int = TRAP_HEIGHT) -> pygame.Surface:
+    """Load, de-fringe, flip upright, and resize the spike trap."""
+    raw = pygame.image.load(_asset_path(35)).convert_alpha()
+    bounds = raw.get_bounding_rect(min_alpha=96)
+    trimmed = raw.subsurface(bounds).copy()
+    upright = pygame.transform.flip(trimmed, False, True)
+    return pygame.transform.smoothscale(upright, (width, height))
 
 
 def platform_art_height(width: int) -> int:
@@ -250,15 +299,18 @@ class DungeonTileset:
     def __init__(self, *, seed: int) -> None:
         self.seed = seed
         self.wall_tiles = [
-            _fit(_load(number), WALL_CELL)
-            for number in (6, 7, 14, 15, 16)
+            _clean_solid_brick_tile(number)
+            for number in (1, 2)
         ]
-        self.ground_tiles = [_load(number) for number in (41, 42, 43, 44)]
+        self.ground_tiles = [
+            _build_ground_cap_tile(self.wall_tiles[index % len(self.wall_tiles)], cap_number)
+            for index, cap_number in enumerate((48, 49, 50))
+        ]
         self.platform_tiles = [_load(number) for number in (48, 49, 50, 51, 52)]
         self.entrance = _load(22)
         self.exit = _load(24)
         self.checkpoint = _load(50)
-        self.spike = pygame.transform.flip(_load(35), False, True)
+        self.spike = _build_clean_spike()
 
         for image in self.wall_tiles + self.ground_tiles + self.platform_tiles:
             image.fill(STRUCTURE_TINT, special_flags=pygame.BLEND_RGBA_MULT)
@@ -281,20 +333,15 @@ class DungeonTileset:
         for y in range(screen_rect.top, screen_rect.bottom, tile_height):
             column = 0
             for x in range(screen_rect.left, screen_rect.right, tile_width):
-                value = segment_index * 11 + row * 7 + column * 3 + self.seed
-                image = self.wall_tiles[0 if value % 5 else 1 + value % 4]
+                if row == 0:
+                    value = segment_index * 5 + column * 3 + self.seed
+                    image = self.ground_tiles[value % len(self.ground_tiles)]
+                else:
+                    value = segment_index * 11 + row * 7 + column * 3 + self.seed
+                    image = self.wall_tiles[value % len(self.wall_tiles)]
                 surface.blit(image, (x, y))
                 column += 1
             row += 1
-
-        x = screen_rect.left
-        column = 0
-        while x < screen_rect.right:
-            value = segment_index * 5 + column * 3 + self.seed
-            image = self.ground_tiles[value % len(self.ground_tiles)]
-            surface.blit(image, (x, screen_rect.top))
-            x += image.get_width()
-            column += 1
 
         surface.set_clip(previous_clip)
 

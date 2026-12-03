@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pygame
 
-from dungeon_world import DungeonTileset, make_floating_platform
-from settings import SCREEN_HEIGHT, SCREEN_WIDTH
+from dungeon_world import DungeonTileset, TRAP_HEIGHT, make_floating_platform
+from settings import PLAYER_HEIGHT, SCREEN_HEIGHT, SCREEN_WIDTH
 
 
 LEVEL_TWO_WIDTH = 9600
 CRYPT_FLOOR_Y = 670
 PIXEL_SCALE = 3
+CHECKPOINT_VISIBLE_HEIGHT = PLAYER_HEIGHT + 16
 SPIKE_DAMAGE = 18
 CHECKPOINT_GLOW_DURATION = 0.65
 
@@ -114,7 +115,12 @@ class LevelTwo:
             for spec in PLATFORM_LAYOUT
         ]
         self.hazard_rects = [
-            pygame.Rect(spec.x + 5, spec.floor_y - 32, spec.width - 10, 32)
+            pygame.Rect(
+                spec.x + 4,
+                spec.floor_y - TRAP_HEIGHT + 2,
+                spec.width - 8,
+                TRAP_HEIGHT - 2,
+            )
             for spec in SPIKE_LAYOUT
         ]
         self.boundaries = [
@@ -147,8 +153,9 @@ class LevelTwo:
             midbottom=(self.exit_rect.centerx, CRYPT_FLOOR_Y + 4)
         )
 
-        checkpoint_source = self._load_scaled(
-            root / "lvl2_wall_relief_arch.png"
+        checkpoint_source = self._load_to_visible_height(
+            root / "lvl2_wall_relief_arch.png",
+            CHECKPOINT_VISIBLE_HEIGHT,
         )
         self.checkpoint_inactive = checkpoint_source.copy()
         self.checkpoint_inactive.fill(
@@ -166,6 +173,14 @@ class LevelTwo:
             image,
             (image.get_width() * PIXEL_SCALE, image.get_height() * PIXEL_SCALE),
         )
+
+    @staticmethod
+    def _load_to_visible_height(path: Path, target_height: int) -> pygame.Surface:
+        source = pygame.image.load(path).convert_alpha()
+        bounds = source.get_bounding_rect(min_alpha=4)
+        cropped = source.subsurface(bounds).copy()
+        target_width = round(cropped.get_width() * target_height / cropped.get_height())
+        return pygame.transform.scale(cropped, (target_width, target_height))
 
     @staticmethod
     def _atlas_region(
@@ -244,7 +259,7 @@ class LevelTwo:
 
         for spec in SPIKE_LAYOUT:
             spike_bounds = pygame.Rect(
-                spec.x, spec.floor_y - 48, spec.width, 48
+                spec.x, spec.floor_y - TRAP_HEIGHT, spec.width, TRAP_HEIGHT
             )
             if spike_bounds.colliderect(viewport):
                 self._draw_spikes(surface, spec, camera_x, camera_y)
@@ -327,7 +342,7 @@ class LevelTwo:
             rect = image.get_rect(
                 midbottom=(
                     round(checkpoint.x - camera_x),
-                    round(checkpoint.y + 72 - camera_y + 5),
+                    round(checkpoint.y + 72 - camera_y + 2),
                 )
             )
             if rect.right < 0 or rect.left > SCREEN_WIDTH:

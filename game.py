@@ -10,6 +10,7 @@ from audio import AudioManager
 from background import RuinedVillageBackground
 from boss import KingSlime
 from camera import Camera
+from catacomb_background import CatacombBackground
 from cathedral_background import CathedralBackground
 from combat import resolve_player_melee_attack
 from crypt_background import CryptBackground
@@ -18,8 +19,10 @@ from effects import FloatingDamageNumber
 from enemy import create_level_one_enemies
 from giant_frog_boss import GiantFrog
 from level import Level
+from level_five import LevelFive
 from level_four import LevelFour
 from level_three import LevelThree
+from level_three_enemies import create_level_three_enemies
 from level_two import LevelTwo
 from level_two_enemies import create_level_two_enemies
 from ossuary_background import OssuaryBackground
@@ -101,9 +104,10 @@ class Game:
             | CryptBackground
             | OssuaryBackground
             | CathedralBackground
+            | CatacombBackground
             | None
         ) = None
-        self.level: Level | LevelTwo | LevelThree | LevelFour | None = None
+        self.level: Level | LevelTwo | LevelThree | LevelFour | LevelFive | None = None
         self.player: Player | None = None
         self.dummy: TrainingDummy | None = None
         self.enemies = []
@@ -131,16 +135,22 @@ class Game:
             self.level = LevelTwo()
             self.dummy = None
             self.enemies = create_level_two_enemies()
-            self.boss = GiantFrog()
+            self.boss = None
         elif self.selected_level == 3:
             self.background = OssuaryBackground()
             self.level = LevelThree()
             self.dummy = None
+            self.enemies = create_level_three_enemies()
+            self.boss = GiantFrog()
+        elif self.selected_level == 4:
+            self.background = CathedralBackground()
+            self.level = LevelFour()
+            self.dummy = None
             self.enemies = []
             self.boss = None
         else:
-            self.background = CathedralBackground()
-            self.level = LevelFour()
+            self.background = CatacombBackground()
+            self.level = LevelFive()
             self.dummy = None
             self.enemies = []
             self.boss = None
@@ -151,10 +161,7 @@ class Game:
             self.audio = AudioManager()
         else:
             self.audio.stop_sword_slash()
-        if self.selected_level in (1, 3, 4):
-            self.audio.start_level_music()
-        else:
-            self.audio.stop_music()
+        self.audio.start_level_music()
 
     def _create_menu_background(self) -> pygame.Surface:
         background = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
@@ -217,13 +224,13 @@ class Game:
                     self.player.request_slide()
                 elif event.key == pygame.K_j:
                     self.player.request_attack()
-                elif event.key == pygame.K_c and self.dummy is not None:
+                elif event.key == pygame.K_v and self.dummy is not None:
                     self.dummy.toggle(
                         self.player.rect, self.player.facing, self.level.world_width
                     )
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 if self.state == "menu":
-                    for level_number in (1, 2, 3, 4):
+                    for level_number in (1, 2, 3, 4, 5):
                         if self.level_buttons[level_number].collidepoint(event.pos):
                             self._start_game(level_number)
                             break
@@ -378,7 +385,8 @@ class Game:
                     if attack_hitbox is not None and attack_hitbox.colliderect(
                         self.player.rect
                     ):
-                        self._damage_player_from(enemy.rect, enemy.damage)
+                        if self._damage_player_from(enemy.rect, enemy.damage):
+                            enemy.on_hit_player(self.player)
                         enemy.consume_active_attack()
                 self._resolve_enemy_body_collisions()
 
@@ -429,7 +437,7 @@ class Game:
                 self._damage_player_from(hazard, hazard_damage)
                 break
 
-    def _damage_player_from(self, source_rect: pygame.Rect, amount: int) -> None:
+    def _damage_player_from(self, source_rect: pygame.Rect, amount: int) -> bool:
         knockback_direction = (
             1 if self.player.rect.centerx >= source_rect.centerx else -1
         )
@@ -448,6 +456,8 @@ class Game:
             self.hitstop_remaining = max(
                 self.hitstop_remaining, PLAYER_HURT_HITSTOP
             )
+            return True
+        return False
 
     def _spawn_damage_number(
         self,
@@ -582,18 +592,18 @@ class Game:
             2: "LEVEL 2  —  FORGOTTEN CRYPT",
             3: "LEVEL 3  —  BONE OSSUARY",
             4: "LEVEL 4  —  HERETIC CATHEDRAL",
-            5: "LEVEL 5  —  LOCKED",
+            5: "LEVEL 5  —  CRIMSON CATACOMBS",
         }
         for level_number, rect in self.level_buttons.items():
             self._draw_button(
                 rect,
                 labels[level_number],
                 self.modal_button_font,
-                enabled=level_number <= 4,
+                enabled=level_number <= 5,
             )
 
         hint = self.font.render(
-            "Level 5 remains locked.", True, (112, 105, 112)
+            "Select a level to begin.", True, (132, 124, 128)
         )
         self.screen.blit(
             hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 590))
@@ -736,8 +746,8 @@ class Game:
             f"Enemies active: {sum(enemy.active for enemy in self.enemies)}/{len(self.enemies)}",
             f"Boss: {boss_status}",
             f"FPS: {self.clock.get_fps():.0f}",
-            "Move: A/D | Sprint: Shift | Jump x2: Space | Slide/Dash: Ctrl",
-            "Attack: J / Left Click | Dummy: C | Debug: F3 | Fullscreen: F11",
+            "Move: A/D | Sprint: Shift | Crouch: C | Jump x2: Space | Slide/Dash: Ctrl",
+            "Attack: J / Left Click | Dummy: V | Debug: F3 | Fullscreen: F11",
         ]
         rendered = [self.font.render(line, True, TEXT_COLOR) for line in lines]
         width = max(item.get_width() for item in rendered) + 24

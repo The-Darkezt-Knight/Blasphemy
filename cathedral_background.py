@@ -9,30 +9,82 @@ from settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 
 EMBER_COUNT = 26
+ASSET_ROOT = Path("animations") / "new assets" / "level 4 assets"
+WALL_CELL = (128, 120)
+WALL_TINT = (144, 138, 154, 255)
+CEILING_TINT = (152, 146, 162, 255)
+
+
+def _asset_path(number: int) -> Path:
+    return ASSET_ROOT / f"level_4_assets-Photoroom_{number:02d}.png"
+
+
+def _trim_inset(image: pygame.Surface, inset: int = 4) -> pygame.Surface:
+    width = max(1, image.get_width() - inset * 2)
+    height = max(1, image.get_height() - inset * 2)
+    return image.subsurface(pygame.Rect(inset, inset, width, height)).copy()
+
+
+def _load_wall_tile(number: int, *, solid: bool) -> pygame.Surface:
+    raw = pygame.image.load(_asset_path(number)).convert_alpha()
+    cropped = _trim_inset(raw, inset=4)
+    if solid:
+        surface = pygame.Surface(cropped.get_size())
+        surface.fill((12, 11, 16))
+        surface.blit(cropped, (0, 0))
+        scaled = pygame.transform.smoothscale(surface, WALL_CELL).convert()
+    else:
+        scaled = pygame.transform.smoothscale(cropped, WALL_CELL)
+    scaled.fill(WALL_TINT, special_flags=pygame.BLEND_RGBA_MULT)
+    return scaled
+
+
+def _load_trimmed_prop(
+    number: int, size: tuple[int, int], tint: tuple[int, int, int, int] = CEILING_TINT
+) -> pygame.Surface:
+    raw = pygame.image.load(_asset_path(number)).convert_alpha()
+    cropped = _trim_inset(raw, inset=4)
+    scaled = pygame.transform.smoothscale(cropped, size)
+    scaled.fill(tint, special_flags=pygame.BLEND_RGBA_MULT)
+    return scaled
 
 
 class CathedralBackground:
-    """A shadowed cathedral interior with red stained-glass depth."""
+    """Cathedral masonry walls with gothic openings exposing the deep sanctuary backdrop."""
 
     def __init__(self) -> None:
-        root = Path("animations") / "level 4 assets"
-        self.base = self._create_gradient()
-        self.wall = self._load_scaled(root / "lvl4_wall_panel.png", 2)
-        self.wainscot = self._load_scaled(root / "lvl4_wall_wainscot.png", 2)
-        self.window = self._load_scaled(root / "lvl4_window_pointed.png", 2)
-        self.broken_window = self._load_scaled(
-            root / "lvl4_window_broken.png", 2
+        source = pygame.image.load(ASSET_ROOT / "level_4_background.jpg").convert()
+        target_width = round(SCREEN_WIDTH * 1.24)
+        scale = target_width / source.get_width()
+        self.backdrop = pygame.transform.smoothscale(
+            source,
+            (target_width, round(source.get_height() * scale)),
         )
-        self.pillar = self._load_scaled(root / "lvl4_pillar.png", 2)
 
-        for image, tint, alpha in (
-            (self.wall, (42, 54, 55), 165),
-            (self.wainscot, (45, 59, 58), 150),
-            (self.window, (116, 48, 54), 165),
-            (self.broken_window, (93, 42, 49), 160),
-            (self.pillar, (42, 57, 54), 145),
-        ):
-            image.fill((*tint, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+        self.wall_tiles = [
+            _load_wall_tile(number, solid=True) for number in (1, 2, 3, 5)
+        ]
+        self.opening_tiles = [
+            _load_wall_tile(number, solid=False) for number in (4, 6, 7, 8)
+        ]
+        self.stained_windows = [
+            _load_trimmed_prop(number, WALL_CELL, (165, 145, 160, 255))
+            for number in (21, 22)
+        ]
+        self.frieze_tiles = [
+            _load_trimmed_prop(number, (192, 62), (132, 122, 138, 255))
+            for number in (20, 24)
+        ]
+        self.ceiling_tiles = [
+            _load_trimmed_prop(10, (128, 60)),
+            _load_trimmed_prop(11, (128, 90)),
+            _load_trimmed_prop(12, (128, 90)),
+            _load_trimmed_prop(13, (128, 90)),
+        ]
+        self.ceiling_overhangs = [
+            _load_trimmed_prop(14, (128, 64)),
+            _load_trimmed_prop(15, (128, 98)),
+        ]
 
         self.ember_layer = pygame.Surface(
             (SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA
@@ -50,27 +102,6 @@ class CathedralBackground:
             for _ in range(EMBER_COUNT)
         ]
 
-    @staticmethod
-    def _load_scaled(path: Path, scale: int) -> pygame.Surface:
-        image = pygame.image.load(path).convert_alpha()
-        return pygame.transform.scale(
-            image, (image.get_width() * scale, image.get_height() * scale)
-        )
-
-    @staticmethod
-    def _create_gradient() -> pygame.Surface:
-        surface = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        top = (5, 7, 9)
-        bottom = (20, 27, 27)
-        for y in range(SCREEN_HEIGHT):
-            blend = y / max(1, SCREEN_HEIGHT - 1)
-            color = tuple(
-                round(start + (end - start) * blend)
-                for start, end in zip(top, bottom)
-            )
-            pygame.draw.line(surface, color, (0, y), (SCREEN_WIDTH, y))
-        return surface
-
     def update(self, dt: float) -> None:
         for ember in self.embers:
             ember[0] += ember[2] * dt
@@ -84,52 +115,101 @@ class CathedralBackground:
                 ember[0] = -3
 
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int) -> None:
-        surface.blit(self.base, (0, 0))
+        self._draw_backdrop(surface, camera_x, camera_y)
         self._draw_wall_field(surface, camera_x, camera_y)
-        self._draw_windows(surface, camera_x, camera_y)
+        self._draw_frieze(surface, camera_x, camera_y)
+        self._draw_ceiling(surface, camera_x, camera_y)
         self._draw_embers(surface)
+
+    def _draw_backdrop(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        horizontal_travel = max(0, self.backdrop.get_width() - SCREEN_WIDTH)
+        vertical_travel = max(0, self.backdrop.get_height() - SCREEN_HEIGHT)
+        x = -min(horizontal_travel, round(camera_x * 0.032))
+        y = max(
+            -vertical_travel,
+            min(0, -round(vertical_travel * 0.58) - round(camera_y * 0.035)),
+        )
+        surface.fill((7, 8, 12))
+        surface.blit(self.backdrop, (x, y))
 
     def _draw_wall_field(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
-        tile_width = self.wall.get_width()
-        tile_height = self.wall.get_height()
-        start_x = -round((camera_x * 0.09) % tile_width) - tile_width
-        start_y = 64 - round(camera_y * 0.07)
-        for y in range(start_y, SCREEN_HEIGHT, tile_height):
-            for x in range(start_x, SCREEN_WIDTH + tile_width, tile_width):
-                surface.blit(self.wall, (x, y))
+        tile_width, tile_height = WALL_CELL
+        parallax_x = round(camera_x * 0.14)
+        parallax_y = round(camera_y * 0.08)
+        first_column = parallax_x // tile_width - 1
+        first_row = parallax_y // tile_height - 1
+        start_x = -(parallax_x % tile_width) - tile_width
+        start_y = -(parallax_y % tile_height) - tile_height
 
-        trim_y = 500 - round(camera_y * 0.08)
-        x = -round((camera_x * 0.12) % self.wainscot.get_width())
-        while x < SCREEN_WIDTH:
-            surface.blit(self.wainscot, (x, trim_y))
-            x += self.wainscot.get_width()
+        row = first_row
+        y = start_y
+        while y < SCREEN_HEIGHT:
+            column = first_column
+            x = start_x
+            while x < SCREEN_WIDTH:
+                value = (column * 37 + row * 19 + 4404) & 0x7FFFFFFF
+                if row in (1, 2) and column % 4 == 2:
+                    # Rhythmic arched window bays & breaches let the deep cathedral show through.
+                    if (column // 4 + row) % 3 == 0:
+                        image = self.stained_windows[(column + row) % len(self.stained_windows)]
+                    else:
+                        image = self.opening_tiles[(value // 7) % len(self.opening_tiles)]
+                elif row > 0 and value % 11 == 3:
+                    image = self.opening_tiles[(value // 11) % len(self.opening_tiles)]
+                else:
+                    variant = 0 if value % 10 < 5 else 1 + value % 3
+                    image = self.wall_tiles[variant]
+                surface.blit(image, (x, y))
+                x += tile_width
+                column += 1
+            y += tile_height
+            row += 1
 
         shade = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        shade.fill((1, 3, 4, 105))
+        shade.fill((6, 5, 10, 48))
         surface.blit(shade, (0, 0))
 
-    def _draw_windows(
+    def _draw_frieze(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
-        floor_y = 560 - round(camera_y * 0.10)
-        for index, world_x in enumerate((660, 2180, 3820, 5480, 7100, 8660)):
-            screen_x = round(world_x - camera_x * 0.17)
-            image = self.broken_window if index in (1, 4) else self.window
-            rect = image.get_rect(midbottom=(screen_x, floor_y))
-            if rect.right < 0 or rect.left > SCREEN_WIDTH:
-                continue
-            glow = pygame.Surface((220, 290), pygame.SRCALPHA)
-            pygame.draw.ellipse(glow, (122, 27, 38, 24), glow.get_rect())
-            surface.blit(glow, glow.get_rect(center=rect.center))
-            surface.blit(image, rect)
+        tile_width = self.frieze_tiles[0].get_width()
+        parallax_x = round(camera_x * 0.14)
+        first_column = parallax_x // tile_width - 1
+        start_x = -(parallax_x % tile_width) - tile_width
+        frieze_y = 445 - round(camera_y * 0.08)
 
-            if index % 2 == 0:
-                pillar_rect = self.pillar.get_rect(
-                    midbottom=(screen_x + 150, floor_y + 45)
-                )
-                surface.blit(self.pillar, pillar_rect)
+        x = start_x
+        column = first_column
+        while x < SCREEN_WIDTH:
+            tile = self.frieze_tiles[column % len(self.frieze_tiles)]
+            surface.blit(tile, (x, frieze_y))
+            x += tile_width
+            column += 1
+
+    def _draw_ceiling(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        tile_width = self.ceiling_tiles[0].get_width()
+        parallax_x = round(camera_x * 0.16)
+        first_column = parallax_x // tile_width - 1
+        start_x = -(parallax_x % tile_width) - tile_width
+        ceiling_y = -18 - round(camera_y * 0.10)
+
+        x = start_x
+        column = first_column
+        while x < SCREEN_WIDTH:
+            hash_val = (column * 29 + 17) & 0x7FFFFFFF
+            tile = self.ceiling_tiles[hash_val % len(self.ceiling_tiles)]
+            surface.blit(tile, (x, ceiling_y))
+            if hash_val % 5 == 1:
+                overhang = self.ceiling_overhangs[hash_val % len(self.ceiling_overhangs)]
+                surface.blit(overhang, (x, ceiling_y + 18))
+            x += tile_width
+            column += 1
 
     def _draw_embers(self, surface: pygame.Surface) -> None:
         self.ember_layer.fill((0, 0, 0, 0))

@@ -30,21 +30,22 @@ class DamageHit:
 def resolve_player_melee_attack(
     player: Player,
     targets: Sequence[DamageTarget],
-    damage: int = ATTACK_DAMAGE,
+    damage: int | None = None,
 ) -> list[DamageHit]:
     """Hit active targets overlapping the player's active strike frame at most once."""
     hitbox = player.active_attack_hitbox
     if hitbox is None:
         return []
 
+    applied_damage = player.current_attack_damage if damage is None else damage
     hits: list[DamageHit] = []
     for target in targets:
         if target.active and hitbox.colliderect(target.rect):
-            if target.take_damage(damage, player.attack_id, player.facing):
+            if target.take_damage(applied_damage, player.attack_id, player.facing):
                 hits.append(
                     DamageHit(
                         target=target,
-                        amount=damage,
+                        amount=applied_damage,
                         position=pygame.Vector2(target.rect.centerx, target.rect.top),
                     )
                 )

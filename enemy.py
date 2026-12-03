@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from typing import Any
 
 import pygame
 
@@ -14,14 +15,21 @@ from settings import (
     MAX_FALL_SPEED,
     PIT_DEATH_Y,
     SCREEN_WIDTH,
+    SLIME_BLUE_SLOW_DURATION,
+    SLIME_BLUE_SLOW_MULTIPLIER,
     SLIME_CHASE_JUMP_SPEED,
     SLIME_DAMAGE,
     SLIME_DETECTION_RANGE,
+    SLIME_GREEN_CHASE_JUMP_SPEED,
+    SLIME_GREEN_JUMP_COOLDOWN,
+    SLIME_GREEN_PATROL_JUMP_SPEED,
+    SLIME_GREEN_SLICK_DECAY,
     SLIME_HEIGHT,
     SLIME_JUMP_COOLDOWN,
     SLIME_JUMP_SPEED,
     SLIME_MAX_HEALTH,
     SLIME_PATROL_JUMP_SPEED,
+    SLIME_RED_DAMAGE,
     SLIME_SPRITE_GROUND_SINK,
     SLIME_SPRITE_SIZE,
     SLIME_WIDTH,
@@ -297,6 +305,10 @@ class Enemy:
         """Remove a disposable attack after it connects, when applicable."""
         return
 
+    def on_hit_player(self, player: Any) -> None:
+        """Apply any secondary status effect when an attack connects."""
+        return
+
     def draw(
         self,
         surface: pygame.Surface,
@@ -467,8 +479,8 @@ class Slime(Enemy):
         patrol_bounds: tuple[int, int],
         color: str,
     ) -> None:
-        if color not in {"Blue", "Red"}:
-            raise ValueError("Level 1 Slimes must be Blue or Red")
+        if color not in {"Blue", "Red", "Green"}:
+            raise ValueError("Slimes must be Blue, Red, or Green")
         if color not in Slime._animation_cache:
             root = Path("animations/enemy/Slime")
             frame_size = (96, 32)
@@ -515,22 +527,37 @@ class Slime(Enemy):
                 ),
             }
         animations = Slime._animation_cache[color]
+        slime_damage = SLIME_RED_DAMAGE if color == "Red" else SLIME_DAMAGE
         super().__init__(
             spawn,
             patrol_bounds,
             size=(SLIME_WIDTH, SLIME_HEIGHT),
             sprite_ground_sink=SLIME_SPRITE_GROUND_SINK,
             max_health=SLIME_MAX_HEALTH,
-            damage=SLIME_DAMAGE,
+            damage=slime_damage,
             animator=EnemyAnimator(animations, self.SPECS, "idle"),
         )
         self.color = color
+        self.is_slick = color == "Green"
+        self.patrol_jump_speed = (
+            SLIME_GREEN_PATROL_JUMP_SPEED if self.is_slick else SLIME_PATROL_JUMP_SPEED
+        )
+        self.chase_jump_speed = (
+            SLIME_GREEN_CHASE_JUMP_SPEED if self.is_slick else SLIME_CHASE_JUMP_SPEED
+        )
+        self.jump_cooldown_duration = (
+            SLIME_GREEN_JUMP_COOLDOWN if self.is_slick else SLIME_JUMP_COOLDOWN
+        )
         self.jump_cooldown_remaining = 0.35
-        self.pending_jump_speed = SLIME_PATROL_JUMP_SPEED
+        self.pending_jump_speed = self.patrol_jump_speed
 
     def _reset_behavior(self) -> None:
         self.jump_cooldown_remaining = 0.35
-        self.pending_jump_speed = SLIME_PATROL_JUMP_SPEED
+        self.pending_jump_speed = self.patrol_jump_speed
+
+    def on_hit_player(self, player: Any) -> None:
+        if self.color == "Blue":
+            player.apply_slow(SLIME_BLUE_SLOW_DURATION, SLIME_BLUE_SLOW_MULTIPLIER)
 
     def update(
         self,
@@ -545,7 +572,8 @@ class Slime(Enemy):
 
         self.jump_cooldown_remaining = max(0.0, self.jump_cooldown_remaining - dt)
         if self.state == "hurt":
-            self.velocity.x *= max(0.0, 1.0 - 6.0 * dt)
+            hurt_decay = SLIME_GREEN_SLICK_DECAY if self.is_slick else 6.0
+            self.velocity.x *= max(0.0, 1.0 - hurt_decay * dt)
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle" if self.grounded else "jump_down"
@@ -553,7 +581,10 @@ class Slime(Enemy):
             return
 
         if self.state == "jump_start":
-            self.velocity.x = 0.0
+            if self.is_slick:
+                self.velocity.x *= max(0.0, 1.0 - SLIME_GREEN_SLICK_DECAY * dt)
+            else:
+                self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.velocity.x = self.facing * self.pending_jump_speed
@@ -573,17 +604,21 @@ class Slime(Enemy):
             landed = self._move_physics(collision_rects, one_way_rects, dt)
             self.animator.update(dt)
             if landed:
-                self.velocity.x = 0.0
+                if not self.is_slick:
+                    self.velocity.x = 0.0
                 self.state = "jump_land"
                 self.animator.play("jump_land", restart=True)
             return
 
         if self.state == "jump_land":
-            self.velocity.x = 0.0
+            if self.is_slick:
+                self.velocity.x *= max(0.0, 1.0 - SLIME_GREEN_SLICK_DECAY * dt)
+            else:
+                self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle"
-                self.jump_cooldown_remaining = SLIME_JUMP_COOLDOWN
+                self.jump_cooldown_remaining = self.jump_cooldown_duration
                 self.animator.play("idle", restart=True)
             return
 
@@ -591,18 +626,21 @@ class Slime(Enemy):
         if self.jump_cooldown_remaining <= 0.0:
             if abs(delta_x) <= SLIME_DETECTION_RANGE:
                 self.facing = 1 if delta_x >= 0 else -1
-                self.pending_jump_speed = SLIME_CHASE_JUMP_SPEED
+                self.pending_jump_speed = self.chase_jump_speed
             else:
                 if self.rect.left <= self.patrol_left:
                     self.facing = 1
                 elif self.rect.right >= self.patrol_right:
                     self.facing = -1
-                self.pending_jump_speed = SLIME_PATROL_JUMP_SPEED
+                self.pending_jump_speed = self.patrol_jump_speed
             self.state = "jump_start"
             self.animator.play("jump_start", restart=True)
         else:
             self.state = "idle"
-            self.velocity.x = 0.0
+            if self.is_slick:
+                self.velocity.x *= max(0.0, 1.0 - SLIME_GREEN_SLICK_DECAY * dt)
+            else:
+                self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
             self.animator.play("idle")
             self.animator.update(dt)

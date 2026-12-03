@@ -6,13 +6,28 @@ from pathlib import Path
 
 import pygame
 
-from settings import SCREEN_HEIGHT, SCREEN_WIDTH
+from settings import PLAYER_HEIGHT, SCREEN_HEIGHT, SCREEN_WIDTH
 
 
 LEVEL_FOUR_WIDTH = 9400
 CATHEDRAL_FLOOR_Y = 670
-PIXEL_SCALE = 3
+CHECKPOINT_VISIBLE_HEIGHT = PLAYER_HEIGHT + 16
 CHECKPOINT_GLOW_DURATION = 0.65
+
+GROUND_TILE_WIDTH = 128
+GROUND_CAP_HEIGHT = 72
+GROUND_SUB_HEIGHT = 120
+PLATFORM_CLEARANCE = 18
+
+NEW_ASSET_ROOT = Path("animations") / "new assets" / "level 4 assets"
+LEGACY_ASSET_ROOT = Path("animations") / "level 4 assets"
+
+# (asset_number, target_width, target_height)
+PLATFORM_STYLES: dict[int, tuple[int, int, int]] = {
+    192: (33, 144, 52),
+    240: (35, 186, 84),
+    288: (37, 196, 86),
+}
 
 
 @dataclass(frozen=True)
@@ -71,28 +86,82 @@ PLATFORM_LAYOUT = (
 )
 
 DECORATION_LAYOUT = (
-    DecorationSpec("arch", 330),
-    DecorationSpec("candelabra", 870, foreground=True),
-    DecorationSpec("banner", 1370, 640),
-    DecorationSpec("pillar", 1780, 640),
-    DecorationSpec("window", 2490, 580),
-    DecorationSpec("candelabra", 2940, 580, foreground=True),
-    DecorationSpec("arch", 3560),
-    DecorationSpec("banner", 4080, flip=True),
-    DecorationSpec("pillar", 4580, 560),
-    DecorationSpec("broken_window", 4920, 560),
-    DecorationSpec("candelabra", 5740, foreground=True),
-    DecorationSpec("arch", 6170),
-    DecorationSpec("banner", 6740, 620),
-    DecorationSpec("pillar", 7160, 620),
-    DecorationSpec("broken_window", 7720),
-    DecorationSpec("candelabra", 8050, foreground=True, flip=True),
-    DecorationSpec("window", 8580, 610),
+    DecorationSpec("pillar", 300),
+    DecorationSpec("candelabra", 700, foreground=True),
+    DecorationSpec("arch_pillar", 1005),
+    DecorationSpec("pillar", 1380, 640),
+    DecorationSpec("banner", 1380, 640 - 118),
+    DecorationSpec("candelabra", 1810, 640, foreground=True),
+    DecorationSpec("arch_pillar_alt", 2020, 640),
+    DecorationSpec("pillar", 2845, 580),
+    DecorationSpec("candelabra", 3060, 580, foreground=True),
+    DecorationSpec("arch_pillar", 3480),
+    DecorationSpec("candelabra", 3920, foreground=True),
+    DecorationSpec("pillar", 4245),
+    DecorationSpec("pillar", 4590, 560),
+    DecorationSpec("banner", 4590, 560 - 118, flip=True),
+    DecorationSpec("candelabra", 5040, 560, foreground=True),
+    DecorationSpec("arch_pillar_alt", 5480),
+    DecorationSpec("pillar", 5900),
+    DecorationSpec("banner", 5900, 670 - 118),
+    DecorationSpec("rubble", 6245),
+    DecorationSpec("candelabra", 6900, 620, foreground=True),
+    DecorationSpec("pillar", 7110, 620),
+    DecorationSpec("pillar", 7690),
+    DecorationSpec("candelabra", 8130, foreground=True, flip=True),
+    DecorationSpec("arch_pillar", 8665, 610),
+    DecorationSpec("pillar", 9055, 610),
+    DecorationSpec("banner", 9055, 610 - 118, flip=True),
 )
 
 
+def _new_asset_path(number: int) -> Path:
+    return NEW_ASSET_ROOT / f"level_4_assets-Photoroom_{number:02d}.png"
+
+
+def _trim_inset(image: pygame.Surface, inset: int = 4) -> pygame.Surface:
+    width = max(1, image.get_width() - inset * 2)
+    height = max(1, image.get_height() - inset * 2)
+    return image.subsurface(pygame.Rect(inset, inset, width, height)).copy()
+
+
+def _load_solid_tile(number: int, size: tuple[int, int]) -> pygame.Surface:
+    raw = pygame.image.load(_new_asset_path(number)).convert_alpha()
+    cropped = _trim_inset(raw, inset=4)
+    solid = pygame.Surface(cropped.get_size())
+    solid.fill((14, 14, 19))
+    solid.blit(cropped, (0, 0))
+    return pygame.transform.smoothscale(solid, size).convert()
+
+
+def _load_clean_cutout(number: int, size: tuple[int, int]) -> pygame.Surface:
+    raw = pygame.image.load(_new_asset_path(number)).convert_alpha()
+    cropped = _trim_inset(raw, inset=4)
+    return pygame.transform.smoothscale(cropped, size)
+
+
+def _make_floating_platform(
+    spec: PlatformSpec, ground_segments: list[pygame.Rect]
+) -> tuple[pygame.Rect, int]:
+    """Size each cathedral platform realistically and clear of floor geometry."""
+    asset_number, width, art_height = PLATFORM_STYLES.get(
+        spec.width, (34, spec.width, 62)
+    )
+    left = spec.x + (spec.width - width) // 2
+    y = spec.y
+    overlapping_ground = [
+        ground.top
+        for ground in ground_segments
+        if left < ground.right and left + width > ground.left
+    ]
+    if overlapping_ground:
+        highest_ground = min(overlapping_ground)
+        y = min(y, highest_ground - art_height - PLATFORM_CLEARANCE)
+    return pygame.Rect(left, y, width, 24), asset_number
+
+
 class LevelFour:
-    """An enemy-free ascent through a desecrated cathedral."""
+    """An enemy-free traversal across a heretic cathedral nave."""
 
     hazard_damage = 0
 
@@ -101,10 +170,20 @@ class LevelFour:
         self.ground_segments = [
             pygame.Rect(x, y, width, 340) for x, y, width in GROUND_LAYOUT
         ]
-        self.floating_platforms = [
-            pygame.Rect(spec.x, spec.y, spec.width, 24)
-            for spec in PLATFORM_LAYOUT
-        ]
+        self.floating_platforms: list[pygame.Rect] = []
+        self.platform_variants: list[int] = []
+        for spec in PLATFORM_LAYOUT:
+            rect, variant = _make_floating_platform(spec, self.ground_segments)
+            self.floating_platforms.append(rect)
+            self.platform_variants.append(variant)
+
+        # Alternate adjacent mid-width ledges across _33 / _34 / _36 for variety.
+        for index, rect in enumerate(self.floating_platforms):
+            if rect.width == 144 and index % 2 == 1:
+                self.platform_variants[index] = 34
+            elif rect.width == 186 and index % 2 == 1:
+                self.platform_variants[index] = 36
+
         self.hazard_rects: list[pygame.Rect] = []
         self.boundaries = [
             pygame.Rect(-40, 0, 40, SCREEN_HEIGHT),
@@ -122,64 +201,92 @@ class LevelFour:
         self.checkpoint_glow_index: int | None = None
         self.checkpoint_glow_remaining = 0.0
 
-        root = Path("animations") / "level 4 assets"
-        self.wall_tile = self._load_scaled(root / "lvl4_wall_panel.png")
-        self.wainscot = self._load_scaled(root / "lvl4_wall_wainscot.png")
-        self.decorations = {
-            "arch": self._load_scaled(root / "lvl4_arch.png"),
-            "banner": self._load_scaled(root / "lvl4_banner_heretic.png"),
-            "candelabra": self._load_scaled(root / "lvl4_candelabra.png"),
-            "pillar": self._load_scaled(root / "lvl4_pillar.png"),
-            "window": self._load_scaled(root / "lvl4_window_pointed.png"),
-            "broken_window": self._load_scaled(
-                root / "lvl4_window_broken.png"
-            ),
+        self.ground_cap_tiles = [
+            _load_solid_tile(number, (GROUND_TILE_WIDTH, GROUND_CAP_HEIGHT))
+            for number in (25, 26, 27)
+        ]
+        self.ground_wide_cap = _load_solid_tile(
+            28, (GROUND_TILE_WIDTH * 2, GROUND_CAP_HEIGHT)
+        )
+        self.ground_sub_tiles = [
+            _load_solid_tile(number, (GROUND_TILE_WIDTH, GROUND_SUB_HEIGHT))
+            for number in (1, 2)
+        ]
+        for tile in self.ground_cap_tiles + [self.ground_wide_cap] + self.ground_sub_tiles:
+            tile.fill((218, 212, 224, 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+        self.platform_sprites: dict[int, pygame.Surface] = {
+            33: _load_clean_cutout(33, (144, 52)),
+            34: _load_clean_cutout(34, (144, 58)),
+            35: _load_clean_cutout(35, (186, 84)),
+            36: _load_clean_cutout(36, (186, 64)),
+            37: _load_clean_cutout(37, (196, 86)),
         }
 
-        raw_trim = pygame.image.load(
-            root / "lvl4_wall_wainscot.png"
+        pillar_raw = pygame.image.load(
+            LEGACY_ASSET_ROOT / "lvl4_pillar.png"
         ).convert_alpha()
-        platform_source = raw_trim.subsurface((0, 0, 64, 16)).copy()
-        self.platform_tile = pygame.transform.scale(
-            platform_source,
-            (
-                platform_source.get_width() * PIXEL_SCALE,
-                platform_source.get_height() * PIXEL_SCALE,
-            ),
-        )
+        banner_raw = pygame.image.load(
+            LEGACY_ASSET_ROOT / "lvl4_banner_heretic.png"
+        ).convert_alpha()
+        candelabra_raw = pygame.image.load(
+            LEGACY_ASSET_ROOT / "lvl4_candelabra.png"
+        ).convert_alpha()
+        candelabra_cropped = candelabra_raw.subsurface(
+            candelabra_raw.get_bounding_rect(min_alpha=4)
+        ).copy()
 
-        self.entrance_image = self.decorations["arch"].copy()
+        pillar_sprite = pygame.transform.scale(pillar_raw, (64, 256))
+        pillar_sprite.fill((212, 186, 198, 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+        self.decorations: dict[str, pygame.Surface] = {
+            # 64x256 stone column (~3.5x player height)
+            "pillar": pillar_sprite,
+            # Open gothic stone archways (~2.3x player height clearance)
+            "arch_pillar": _load_clean_cutout(17, (168, 228)),
+            "arch_pillar_alt": _load_clean_cutout(18, (168, 228)),
+            # Low ruined cathedral stone rubble (~1.15x player height)
+            "rubble": _load_clean_cutout(31, (120, 88)),
+            # Tall standing candelabra (~1.2x player height)
+            "candelabra": pygame.transform.scale(
+                candelabra_cropped,
+                (
+                    round(
+                        candelabra_cropped.get_width()
+                        * CHECKPOINT_VISIBLE_HEIGHT
+                        / candelabra_cropped.get_height()
+                    ),
+                    CHECKPOINT_VISIBLE_HEIGHT,
+                ),
+            ),
+            # Hanging cathedral banner (~1.3x player height, mounted on pillars)
+            "banner": pygame.transform.scale(banner_raw, (46, 92)),
+        }
+
+        self.entrance_image = _load_clean_cutout(17, (172, 236))
         self.entrance_image.fill(
-            (75, 94, 94, 255), special_flags=pygame.BLEND_RGBA_MULT
+            (175, 190, 200, 255), special_flags=pygame.BLEND_RGBA_MULT
         )
-        self.exit_image = self.decorations["arch"].copy()
+        self.exit_image = _load_clean_cutout(18, (172, 236))
         self.exit_image.fill(
-            (117, 65, 68, 255), special_flags=pygame.BLEND_RGBA_MULT
+            (225, 160, 160, 255), special_flags=pygame.BLEND_RGBA_MULT
         )
         self.entrance_image_rect = self.entrance_image.get_rect(
-            midbottom=(98, CATHEDRAL_FLOOR_Y + 5)
+            midbottom=(104, CATHEDRAL_FLOOR_Y + 4)
         )
-        self.exit_rect = pygame.Rect(9160, 610 - 245, 120, 245)
+        self.exit_rect = pygame.Rect(9150, 610 - 236, 120, 236)
         self.exit_image_rect = self.exit_image.get_rect(
-            midbottom=(self.exit_rect.centerx, 610 + 5)
+            midbottom=(self.exit_rect.centerx, 610 + 4)
         )
 
-        checkpoint = self.decorations["candelabra"]
+        checkpoint = self.decorations["candelabra"].copy()
         self.checkpoint_inactive = checkpoint.copy()
         self.checkpoint_inactive.fill(
-            (75, 70, 76, 190), special_flags=pygame.BLEND_RGBA_MULT
+            (110, 105, 118, 210), special_flags=pygame.BLEND_RGBA_MULT
         )
         self.checkpoint_active = checkpoint.copy()
         self.checkpoint_active.fill(
-            (116, 149, 153, 255), special_flags=pygame.BLEND_RGBA_MULT
-        )
-
-    @staticmethod
-    def _load_scaled(path: Path) -> pygame.Surface:
-        image = pygame.image.load(path).convert_alpha()
-        return pygame.transform.scale(
-            image,
-            (image.get_width() * PIXEL_SCALE, image.get_height() * PIXEL_SCALE),
+            (165, 210, 220, 255), special_flags=pygame.BLEND_RGBA_MULT
         )
 
     @property
@@ -226,12 +333,18 @@ class LevelFour:
         self._draw_entrance_and_exit(surface, camera_x, camera_y)
         self._draw_checkpoints(surface, camera_x, camera_y)
 
-        for ground in self.ground_segments:
+        for index, ground in enumerate(self.ground_segments):
             if ground.colliderect(viewport):
-                self._draw_wall_rect(surface, ground, camera_x, camera_y)
-        for platform in self.floating_platforms:
+                self._draw_ground_segment(surface, ground, camera_x, camera_y, index)
+        for index, platform in enumerate(self.floating_platforms):
             if platform.colliderect(viewport):
-                self._draw_platform(surface, platform, camera_x, camera_y)
+                self._draw_platform(
+                    surface,
+                    platform,
+                    self.platform_variants[index],
+                    camera_x,
+                    camera_y,
+                )
 
     def draw_foreground(
         self,
@@ -242,50 +355,60 @@ class LevelFour:
     ) -> None:
         self._draw_decorations(surface, camera_x, camera_y, foreground=True)
 
-    def _draw_wall_rect(
+    def _draw_ground_segment(
         self,
         surface: pygame.Surface,
         rect: pygame.Rect,
         camera_x: int,
         camera_y: int,
+        segment_index: int,
     ) -> None:
         screen_rect = rect.move(-camera_x, -camera_y)
         previous_clip = surface.get_clip()
         surface.set_clip(screen_rect.clip(surface.get_rect()))
-        for y in range(screen_rect.top, screen_rect.bottom, self.wall_tile.get_height()):
-            for x in range(screen_rect.left, screen_rect.right, self.wall_tile.get_width()):
-                surface.blit(self.wall_tile, (x, y))
+
+        x = screen_rect.left
+        column = 0
+        while x < screen_rect.right:
+            remaining = screen_rect.right - x
+            selector = segment_index * 7 + column * 3
+            if remaining >= GROUND_TILE_WIDTH * 2 and selector % 5 == 0:
+                tile = self.ground_wide_cap
+                advance = GROUND_TILE_WIDTH * 2
+            else:
+                tile = self.ground_cap_tiles[selector % len(self.ground_cap_tiles)]
+                advance = GROUND_TILE_WIDTH
+            surface.blit(tile, (x, screen_rect.top))
+            x += advance
+            column += 1
+
+        row = 1
+        y = screen_rect.top + GROUND_CAP_HEIGHT
+        while y < screen_rect.bottom:
+            x = screen_rect.left
+            column = 0
+            while x < screen_rect.right:
+                sub_tile = self.ground_sub_tiles[
+                    (segment_index * 11 + row * 5 + column) % len(self.ground_sub_tiles)
+                ]
+                surface.blit(sub_tile, (x, y))
+                x += GROUND_TILE_WIDTH
+                column += 1
+            y += GROUND_SUB_HEIGHT
+            row += 1
+
         surface.set_clip(previous_clip)
-        pygame.draw.line(
-            surface,
-            (83, 112, 108),
-            screen_rect.topleft,
-            screen_rect.topright,
-            width=3,
-        )
 
     def _draw_platform(
         self,
         surface: pygame.Surface,
         platform: pygame.Rect,
+        variant: int,
         camera_x: int,
         camera_y: int,
     ) -> None:
-        screen_rect = platform.move(-camera_x, -camera_y)
-        previous_clip = surface.get_clip()
-        surface.set_clip(screen_rect.inflate(0, 28).clip(surface.get_rect()))
-        x = screen_rect.left
-        while x < screen_rect.right:
-            surface.blit(self.platform_tile, (x, screen_rect.top - 8))
-            x += self.platform_tile.get_width()
-        surface.set_clip(previous_clip)
-        pygame.draw.line(
-            surface,
-            (101, 130, 123),
-            screen_rect.topleft,
-            screen_rect.topright,
-            width=2,
-        )
+        image = self.platform_sprites[variant]
+        surface.blit(image, (platform.x - camera_x, platform.y - camera_y))
 
     def _draw_decorations(
         self,
@@ -302,7 +425,7 @@ class LevelFour:
             if spec.flip:
                 image = pygame.transform.flip(image, True, False)
             rect = image.get_rect(
-                midbottom=(spec.x - camera_x, spec.floor_y - camera_y + 6)
+                midbottom=(spec.x - camera_x, spec.floor_y - camera_y + 4)
             )
             if rect.right >= 0 and rect.left <= SCREEN_WIDTH:
                 surface.blit(image, rect)
@@ -319,7 +442,7 @@ class LevelFour:
             rect = image.get_rect(
                 midbottom=(
                     round(checkpoint.x - camera_x),
-                    round(checkpoint.y + 72 - camera_y + 5),
+                    round(checkpoint.y + 72 - camera_y + 2),
                 )
             )
             if rect.right < 0 or rect.left > SCREEN_WIDTH:

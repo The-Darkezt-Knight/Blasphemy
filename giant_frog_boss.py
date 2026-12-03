@@ -1,4 +1,4 @@
-"""Giant Frog boss encounter guarding the Level 2 exit."""
+"""Giant Frog boss encounter guarding the Level 3 exit."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,7 +146,7 @@ class GiantFrog:
     _cached_assets: tuple[dict[str, list[pygame.Surface]], int] | None = None
     name = "Giant Frog"
     hud_color = (225, 67, 78)
-    exit_prompt = "Defeat the Giant Frog to unlock the crypt exit!"
+    exit_prompt = "Defeat the Giant Frog to unlock the ossuary exit!"
 
     def __init__(self) -> None:
         if GiantFrog._cached_assets is None:
