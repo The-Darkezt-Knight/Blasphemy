@@ -42,10 +42,13 @@ def resolve_player_melee_attack(
     for target in targets:
         if target.active and hitbox.colliderect(target.rect):
             if target.take_damage(applied_damage, player.attack_id, player.facing):
+                confirmed_damage = getattr(
+                    target, "last_damage_taken", applied_damage
+                )
                 hits.append(
                     DamageHit(
                         target=target,
-                        amount=applied_damage,
+                        amount=confirmed_damage,
                         position=pygame.Vector2(target.rect.centerx, target.rect.top),
                     )
                 )

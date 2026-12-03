@@ -14,12 +14,14 @@ from settings import (
     FINAL_BOSS_DEATH_DURATION,
     FINAL_BOSS_EMERGENCE_DAMAGE,
     FINAL_BOSS_GROUND_Y,
-    FINAL_BOSS_HEAD_EXPOSURE_DURATION,
+    FINAL_BOSS_HEAD_PHASE_DAMAGE,
     FINAL_BOSS_HEADBUTT_DAMAGE,
     FINAL_BOSS_INTRO_DURATION,
     FINAL_BOSS_MAX_HEALTH,
     FINAL_BOSS_POOL_WARNING_DURATION,
     FINAL_BOSS_TENTACLE_DAMAGE,
+    FINAL_BOSS_TENTACLE_COUNT,
+    FINAL_BOSS_TENTACLE_HEALTH,
     FINAL_BOSS_TRIGGER_X,
 )
 
@@ -28,7 +30,6 @@ ASSET_ROOT = Path("animations") / "enemy" / "final boss" / "Blasphemous"
 ATTACK_SHEET = ASSET_ROOT / "attack" / "final_boss_attack.png"
 APPEARANCE_ROOT = ASSET_ROOT / "appearance"
 ATTACK_COLUMNS = 8
-ATTACK_ROWS = 4
 ARENA_MIN_X = FINAL_BOSS_ARENA_LEFT + 60
 ARENA_MAX_X = 9280
 BACKGROUND_TRANSFER_DURATION = 1.25
@@ -56,22 +57,30 @@ def _scale_frames(
 
 def _load_attack_rows() -> list[list[pygame.Surface]]:
     sheet = pygame.image.load(ATTACK_SHEET).convert_alpha()
-    if sheet.get_width() % ATTACK_COLUMNS or sheet.get_height() % ATTACK_ROWS:
+    if sheet.get_width() % ATTACK_COLUMNS or sheet.get_height() < 1792:
         raise ValueError(
-            "Final boss attack sheet must be an evenly divisible 8x4 grid"
+            "Final boss attack sheet must be 8 columns and at least 1792px tall"
         )
     cell_width = sheet.get_width() // ATTACK_COLUMNS
-    cell_height = sheet.get_height() // ATTACK_ROWS
+    # The generated artwork visually overlaps its nominal rows. Explicit bands
+    # prevent tall sprites from the next sequence being captured as airborne
+    # blood pools.
+    row_bands = (
+        (120, 310),
+        (310, 896),
+        (896, 1344),
+        (1344, 1792),
+    )
     rows: list[list[pygame.Surface]] = []
-    for row in range(ATTACK_ROWS):
+    for top, bottom in row_bands:
         frames: list[pygame.Surface] = []
         for column in range(ATTACK_COLUMNS):
             cell = sheet.subsurface(
                 pygame.Rect(
                     column * cell_width,
-                    row * cell_height,
+                    top,
                     cell_width,
-                    cell_height,
+                    bottom - top,
                 )
             ).copy()
             frames.append(_trim(cell))
@@ -176,6 +185,169 @@ class TentacleStrike:
         surface.blit(image, rect)
 
 
+class AnchoredTentacle:
+    """A fixed shield tentacle with independent health and repeated slams."""
+
+    def __init__(
+        self,
+        x: float,
+        warning_frames: list[pygame.Surface],
+        emergence_frames: list[pygame.Surface],
+        slam_frames: list[pygame.Surface],
+        impact_frames: list[pygame.Surface],
+        *,
+        spawn_delay: float,
+        attack_cooldown: float,
+    ) -> None:
+        self.x = x
+        self.warning_frames = warning_frames
+        self.emergence_frames = emergence_frames
+        self.slam_frames = slam_frames
+        self.impact_frames = impact_frames
+        self.attack_frames = (
+            slam_frames[:6] + list(reversed(slam_frames[:5]))
+        )
+        self.max_health = FINAL_BOSS_TENTACLE_HEALTH
+        self.health = self.max_health
+        self.last_damage_taken = 0
+        self.last_hit_attack_id: int | None = None
+        self.rect = pygame.Rect(0, 0, 116, 224)
+        self.rect.midbottom = (round(x), FINAL_BOSS_GROUND_Y + 2)
+        self.phase = "waiting"
+        self.active = False
+        self.visible = False
+        self.elapsed = 0.0
+        self.spawn_delay = spawn_delay
+        self.attack_cooldown = attack_cooldown
+        self.cooldown_remaining = attack_cooldown
+        self.hit_flash_remaining = 0.0
+
+    @property
+    def finished(self) -> bool:
+        return self.phase == "destroyed"
+
+    @property
+    def active_hitbox(self) -> pygame.Rect | None:
+        if self.phase != "attack":
+            return None
+        progress = self.elapsed / 0.92
+        if 0.34 <= progress <= 0.62:
+            return pygame.Rect(
+                round(self.x) - 94,
+                FINAL_BOSS_GROUND_Y - 62,
+                188,
+                66,
+            )
+        return None
+
+    def take_damage(
+        self, amount: int, attack_id: int, strike_direction: int
+    ) -> bool:
+        del strike_direction
+        if not self.active or self.phase not in {"idle", "attack"}:
+            return False
+        if attack_id == self.last_hit_attack_id:
+            return False
+        self.last_hit_attack_id = attack_id
+        self.last_damage_taken = min(amount, self.health)
+        self.health = max(0, self.health - self.last_damage_taken)
+        self.hit_flash_remaining = 0.16
+        if self.health <= 0:
+            self.active = False
+            self.phase = "dying"
+            self.elapsed = 0.0
+        return True
+
+    def update(self, dt: float) -> None:
+        self.hit_flash_remaining = max(0.0, self.hit_flash_remaining - dt)
+        if self.phase == "destroyed":
+            return
+        if self.phase == "waiting":
+            self.spawn_delay -= dt
+            if self.spawn_delay <= 0.0:
+                self.phase = "warning"
+                self.visible = True
+                self.elapsed = 0.0
+            return
+
+        self.elapsed += dt
+        if self.phase == "warning":
+            if self.elapsed >= 0.72:
+                self.phase = "emerge"
+                self.elapsed = 0.0
+        elif self.phase == "emerge":
+            if self.elapsed >= 0.72:
+                self.phase = "idle"
+                self.elapsed = 0.0
+                self.active = True
+                self.cooldown_remaining = self.attack_cooldown
+        elif self.phase == "idle":
+            self.cooldown_remaining -= dt
+            if self.cooldown_remaining <= 0.0:
+                self.phase = "attack"
+                self.elapsed = 0.0
+        elif self.phase == "attack":
+            if self.elapsed >= 0.92:
+                self.phase = "idle"
+                self.elapsed = 0.0
+                self.cooldown_remaining = self.attack_cooldown
+        elif self.phase == "dying" and self.elapsed >= 0.58:
+            self.phase = "destroyed"
+            self.visible = False
+
+    def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int) -> None:
+        if not self.visible or self.phase == "destroyed":
+            return
+        if self.phase == "warning":
+            image = _frame(
+                self.warning_frames, min(0.999, self.elapsed / 0.72)
+            )
+        elif self.phase == "emerge":
+            image = _frame(
+                self.emergence_frames, min(0.999, self.elapsed / 0.72)
+            )
+        elif self.phase == "attack":
+            image = _frame(
+                self.attack_frames, min(0.999, self.elapsed / 0.92)
+            )
+        elif self.phase == "dying":
+            image = _frame(
+                self.impact_frames, min(0.999, self.elapsed / 0.58)
+            )
+        else:
+            image = self.emergence_frames[-1]
+
+        if self.hit_flash_remaining > 0.0:
+            image = image.copy()
+            image.fill(
+                (95, 35, 35, 0),
+                special_flags=pygame.BLEND_RGBA_ADD,
+            )
+        rect = image.get_rect(
+            midbottom=(
+                round(self.x - camera_x),
+                FINAL_BOSS_GROUND_Y - camera_y + 3,
+            )
+        )
+        surface.blit(image, rect)
+        if self.active and self.health > 0:
+            self._draw_health_bar(surface, rect.centerx, rect.top - 10)
+
+    def _draw_health_bar(
+        self, surface: pygame.Surface, center_x: int, y: int
+    ) -> None:
+        width, height = 74, 7
+        x = center_x - width // 2
+        pygame.draw.rect(
+            surface,
+            (24, 13, 17),
+            (x - 2, y - 2, width + 4, height + 4),
+        )
+        pygame.draw.rect(surface, (66, 22, 30), (x, y, width, height))
+        health_width = round(width * self.health / self.max_health)
+        pygame.draw.rect(surface, (211, 39, 55), (x, y, health_width, height))
+
+
 class FinalBoss:
     """Background horror that attacks through blood tentacles and a vulnerable head."""
 
@@ -213,10 +385,13 @@ class FinalBoss:
         self.animation_elapsed = 0.0
         self.shake_remaining = 0.0
         self.last_hit_attack_id: int | None = None
+        self.last_damage_taken = 0
 
+        self.anchored_tentacles: list[AnchoredTentacle] = []
         self.tentacles: list[TentacleStrike] = []
         self.tentacle_spawn_timer = 0.0
-        self.tentacles_launched = 0
+        self.wave_index = 0
+        self.head_phase_damage = 0
         self.head_target_x = float(FINAL_BOSS_BACKGROUND_X)
         self.head_x = self.head_target_x
         self.headbutt_start_x = self.head_x
@@ -237,6 +412,10 @@ class FinalBoss:
     @property
     def is_hud_visible(self) -> bool:
         return self.phase not in {"waiting", "intro", "defeated"}
+
+    @property
+    def damage_targets(self) -> tuple[AnchoredTentacle, ...]:
+        return tuple(self.anchored_tentacles)
 
     @property
     def camera_shake_offset(self) -> tuple[int, int]:
@@ -260,6 +439,10 @@ class FinalBoss:
     @property
     def active_attacks(self) -> tuple[tuple[pygame.Rect, int], ...]:
         attacks: list[tuple[pygame.Rect, int]] = []
+        for tentacle in self.anchored_tentacles:
+            hitbox = tentacle.active_hitbox
+            if hitbox is not None:
+                attacks.append((hitbox, FINAL_BOSS_TENTACLE_DAMAGE))
         for tentacle in self.tentacles:
             hitbox = tentacle.active_hitbox
             if hitbox is not None:
@@ -301,10 +484,15 @@ class FinalBoss:
         if attack_id == self.last_hit_attack_id:
             return False
         self.last_hit_attack_id = attack_id
-        self.health = max(0, self.health - amount)
+        phase_remaining = FINAL_BOSS_HEAD_PHASE_DAMAGE - self.head_phase_damage
+        self.last_damage_taken = min(amount, self.health, phase_remaining)
+        self.health = max(0, self.health - self.last_damage_taken)
+        self.head_phase_damage += self.last_damage_taken
         self.hit_reaction_remaining = 0.30
         if self.health <= 0:
             self._begin_death()
+        elif self.head_phase_damage >= FINAL_BOSS_HEAD_PHASE_DAMAGE:
+            self._begin_head_retreat()
         return True
 
     def update(
@@ -326,6 +514,7 @@ class FinalBoss:
         self.hit_reaction_remaining = max(
             0.0, self.hit_reaction_remaining - dt
         )
+        self._update_anchored_tentacles(dt)
         self._update_tentacles(dt)
 
         if self.phase == "intro":
@@ -334,15 +523,10 @@ class FinalBoss:
             return
 
         if self.phase == "tentacles":
-            self.tentacle_spawn_timer -= dt
             if (
-                self.tentacles_launched < 3
-                and self.tentacle_spawn_timer <= 0.0
+                self.anchored_tentacles
+                and all(tentacle.finished for tentacle in self.anchored_tentacles)
             ):
-                self._spawn_tentacle(player_rect.centerx)
-                self.tentacles_launched += 1
-                self.tentacle_spawn_timer = 1.55
-            if self.tentacles_launched >= 3 and not self.tentacles:
                 self._begin_head_warning(player_rect.centerx)
             return
 
@@ -362,6 +546,7 @@ class FinalBoss:
                 self.phase_elapsed = 0.0
                 self.animation_elapsed = 0.0
                 self.active = True
+                self.head_phase_damage = 0
                 self.headbutt_cooldown = 0.72
                 self.tentacle_spawn_timer = 1.15
             return
@@ -369,22 +554,14 @@ class FinalBoss:
         if self.phase == "head_active":
             self._update_head_active(player_rect, dt)
             self.tentacle_spawn_timer -= dt
-            max_tentacles = 2 if self.health <= self.max_health // 2 else 1
-            interval = 1.65 if max_tentacles == 2 else 2.15
+            max_tentacles = 2 if self.wave_index >= 3 else 1
+            interval = 1.7 if max_tentacles == 2 else 2.2
             if (
                 self.tentacle_spawn_timer <= 0.0
                 and len(self.tentacles) < max_tentacles
             ):
                 self._spawn_tentacle(player_rect.centerx)
                 self.tentacle_spawn_timer = interval
-            if (
-                self.phase_elapsed >= FINAL_BOSS_HEAD_EXPOSURE_DURATION
-                and self.headbutt_elapsed <= 0.0
-            ):
-                self.phase = "head_retreat"
-                self.phase_elapsed = 0.0
-                self.active = False
-                self.tentacles.clear()
             return
 
         if self.phase == "head_retreat":
@@ -419,6 +596,13 @@ class FinalBoss:
             tentacle for tentacle in self.tentacles if not tentacle.finished
         ]
 
+    def _update_anchored_tentacles(self, dt: float) -> None:
+        for tentacle in self.anchored_tentacles:
+            was_attacking = tentacle.phase == "attack"
+            tentacle.update(dt)
+            if was_attacking and tentacle.phase == "idle":
+                self.shake_remaining = max(self.shake_remaining, 0.22)
+
     def _begin_tentacle_phase(self) -> None:
         self.phase = "tentacles"
         self.phase_elapsed = 0.0
@@ -427,8 +611,23 @@ class FinalBoss:
         self.visible = False
         self.background_visible = True
         self.tentacles.clear()
-        self.tentacles_launched = 0
-        self.tentacle_spawn_timer = 0.45
+        self.wave_index += 1
+        cooldown = max(1.25, 2.15 - (self.wave_index - 1) * 0.22)
+        usable_width = ARENA_MAX_X - ARENA_MIN_X - 160
+        spacing = usable_width / max(1, FINAL_BOSS_TENTACLE_COUNT - 1)
+        self.anchored_tentacles = [
+            AnchoredTentacle(
+                ARENA_MIN_X + 80 + spacing * index,
+                self.warning_frames,
+                self.emergence_frames,
+                self.slam_frames,
+                self.impact_frames,
+                spawn_delay=index * 0.14,
+                attack_cooldown=cooldown + index * 0.13,
+            )
+            for index in range(FINAL_BOSS_TENTACLE_COUNT)
+        ]
+        self.tentacle_spawn_timer = 0.0
 
     def _begin_head_warning(self, player_x: int) -> None:
         self.phase = "head_warning"
@@ -437,6 +636,13 @@ class FinalBoss:
             max(ARENA_MIN_X, min(player_x, ARENA_MAX_X))
         )
         self.head_x = self.head_target_x
+        self.anchored_tentacles.clear()
+
+    def _begin_head_retreat(self) -> None:
+        self.phase = "head_retreat"
+        self.phase_elapsed = 0.0
+        self.active = False
+        self.tentacles.clear()
 
     def _spawn_tentacle(self, player_x: int) -> None:
         offsets = (-135, -70, 0, 80, 145)
@@ -487,6 +693,7 @@ class FinalBoss:
         self.active = False
         self.visible = True
         self.background_visible = False
+        self.anchored_tentacles.clear()
         self.tentacles.clear()
         self.shake_remaining = 0.85
 
@@ -558,6 +765,8 @@ class FinalBoss:
         camera_x: int = 0,
         camera_y: int = 0,
     ) -> None:
+        for tentacle in self.anchored_tentacles:
+            tentacle.draw(surface, camera_x, camera_y)
         for tentacle in self.tentacles:
             tentacle.draw(surface, camera_x, camera_y)
 

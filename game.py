@@ -483,6 +483,7 @@ class Game:
                 targets.extend(self.enemies)
             if self.boss is not None:
                 targets.append(self.boss)
+                targets.extend(getattr(self.boss, "damage_targets", ()))
             hits = resolve_player_melee_attack(self.player, tuple(targets))
             for hit in hits:
                 self._spawn_damage_number(hit.amount, hit.position)
