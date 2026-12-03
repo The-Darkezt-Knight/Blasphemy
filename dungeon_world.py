@@ -1,0 +1,251 @@
+"""Shared Level 2/3 environment rendering from the new ossuary asset set."""
+
+from pathlib import Path
+import random
+
+import pygame
+
+from settings import SCREEN_HEIGHT, SCREEN_WIDTH
+
+
+ASSET_ROOT = (
+    Path("animations") / "new assets" / "level 2 and 3 assets"
+)
+WALL_CELL = (178, 190)
+DUST_COUNT = 26
+
+
+def _asset_path(number: int) -> Path:
+    return ASSET_ROOT / f"level_3_assets-Photoroom_{number:02d}.png"
+
+
+def _load(number: int) -> pygame.Surface:
+    return pygame.image.load(_asset_path(number)).convert_alpha()
+
+
+def _fit(image: pygame.Surface, size: tuple[int, int]) -> pygame.Surface:
+    if image.get_size() == size:
+        return image.copy()
+    return pygame.transform.scale(image, size)
+
+
+class DungeonBackground:
+    """Full masonry backdrop with deliberate openings onto the ossuary art."""
+
+    def __init__(self, *, seed: int, wall_tint: tuple[int, int, int]) -> None:
+        source = pygame.image.load(
+            ASSET_ROOT / "level_3_background.jpg"
+        ).convert()
+        target_width = round(SCREEN_WIDTH * 1.22)
+        scale = target_width / source.get_width()
+        self.backdrop = pygame.transform.scale(
+            source,
+            (target_width, round(source.get_height() * scale)),
+        )
+
+        self.wall_tiles = [
+            _fit(_load(number), WALL_CELL)
+            for number in (6, 7, 14, 15, 16)
+        ]
+        self.opening_tiles = [
+            _fit(_load(number), WALL_CELL)
+            for number in (22, 24, 25)
+        ]
+        self.ceiling_tiles = [_load(number) for number in (30, 31, 32, 33)]
+        self.hanging_tiles = [_load(number) for number in (34, 35, 36, 37, 38, 39)]
+
+        for image in self.wall_tiles + self.opening_tiles:
+            image.fill((*wall_tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            image.set_alpha(238)
+        for image in self.ceiling_tiles + self.hanging_tiles:
+            image.fill((*wall_tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
+
+        self.seed = seed
+        self.dust_layer = pygame.Surface(
+            (SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA
+        )
+        rng = random.Random(seed)
+        self.dust = [
+            [
+                rng.uniform(0, SCREEN_WIDTH),
+                rng.uniform(50, SCREEN_HEIGHT - 45),
+                rng.uniform(2.0, 7.0),
+                rng.uniform(-4.0, 2.0),
+                rng.choice((1, 1, 1, 2)),
+                rng.randint(18, 45),
+            ]
+            for _ in range(DUST_COUNT)
+        ]
+
+    def update(self, dt: float) -> None:
+        for particle in self.dust:
+            particle[0] += particle[2] * dt
+            particle[1] += particle[3] * dt
+            if particle[0] > SCREEN_WIDTH + 3:
+                particle[0] = -3
+            if particle[1] < 35:
+                particle[1] = SCREEN_HEIGHT - 45
+            elif particle[1] > SCREEN_HEIGHT - 30:
+                particle[1] = 45
+
+    def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int) -> None:
+        self._draw_backdrop(surface, camera_x, camera_y)
+        self._draw_wall_field(surface, camera_x, camera_y)
+        self._draw_ceiling(surface, camera_x, camera_y)
+        self._draw_dust(surface)
+
+    def _draw_backdrop(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        horizontal_travel = max(0, self.backdrop.get_width() - SCREEN_WIDTH)
+        vertical_travel = max(0, self.backdrop.get_height() - SCREEN_HEIGHT)
+        x = -min(horizontal_travel, round(camera_x * 0.03))
+        y = -round(vertical_travel * 0.42) - round(camera_y * 0.035)
+        surface.fill((8, 11, 16))
+        surface.blit(self.backdrop, (x, y))
+
+    def _draw_wall_field(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        tile_width, tile_height = WALL_CELL
+        parallax_x = round(camera_x * 0.12)
+        parallax_y = round(camera_y * 0.08)
+        first_column = parallax_x // tile_width - 1
+        first_row = parallax_y // tile_height - 1
+        start_x = -(parallax_x % tile_width) - tile_width
+        start_y = -(parallax_y % tile_height) - tile_height
+
+        row = first_row
+        y = start_y
+        while y < SCREEN_HEIGHT:
+            column = first_column
+            x = start_x
+            while x < SCREEN_WIDTH:
+                value = (
+                    column * 37 + row * 19 + self.seed * 7
+                ) & 0x7FFFFFFF
+                # Openings are intentional and sparse; the rest of the viewport
+                # remains covered by masonry as requested.
+                if row > 0 and value % 17 == 4:
+                    image = self.opening_tiles[(value // 17) % len(self.opening_tiles)]
+                else:
+                    variant = 0 if value % 10 < 7 else 1 + value % 4
+                    image = self.wall_tiles[variant]
+                surface.blit(image, (x, y))
+                x += tile_width
+                column += 1
+            y += tile_height
+            row += 1
+
+        shade = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        shade.fill((3, 6, 9, 62))
+        surface.blit(shade, (0, 0))
+
+    def _draw_ceiling(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        x = -round((camera_x * 0.16) % 175) - 175
+        ceiling_y = -52 - round(camera_y * 0.10)
+        index = 0
+        while x < SCREEN_WIDTH:
+            image = self.ceiling_tiles[(index + self.seed) % len(self.ceiling_tiles)]
+            surface.blit(image, (x, ceiling_y))
+            if (index + self.seed) % 4 == 1:
+                hanging = self.hanging_tiles[(index + self.seed) % len(self.hanging_tiles)]
+                surface.blit(hanging, (x + image.get_width() // 2, ceiling_y + 70))
+            x += max(120, image.get_width() - 8)
+            index += 1
+
+    def _draw_dust(self, surface: pygame.Surface) -> None:
+        self.dust_layer.fill((0, 0, 0, 0))
+        for x, y, _, _, size, alpha in self.dust:
+            pygame.draw.circle(
+                self.dust_layer,
+                (151, 164, 172, alpha),
+                (round(x), round(y)),
+                size,
+            )
+        surface.blit(self.dust_layer, (0, 0))
+
+
+class DungeonTileset:
+    """Draw collision geometry with the new shared structural sprites."""
+
+    def __init__(self, *, seed: int) -> None:
+        self.seed = seed
+        self.wall_tiles = [
+            _fit(_load(number), WALL_CELL)
+            for number in (6, 7, 14, 15, 16)
+        ]
+        self.ground_tiles = [_load(number) for number in (41, 42, 43, 44)]
+        self.platform_tiles = [_load(number) for number in (48, 49, 50, 51, 52)]
+        self.entrance = _load(22)
+        self.exit = _load(24)
+        self.checkpoint = _load(50)
+        self.spike = pygame.transform.flip(_load(35), False, True)
+
+    def draw_ground(
+        self,
+        surface: pygame.Surface,
+        rect: pygame.Rect,
+        camera_x: int,
+        camera_y: int,
+        segment_index: int,
+    ) -> None:
+        screen_rect = rect.move(-camera_x, -camera_y)
+        previous_clip = surface.get_clip()
+        surface.set_clip(screen_rect.clip(surface.get_rect()))
+
+        tile_width, tile_height = WALL_CELL
+        row = 0
+        for y in range(screen_rect.top, screen_rect.bottom, tile_height):
+            column = 0
+            for x in range(screen_rect.left, screen_rect.right, tile_width):
+                value = segment_index * 11 + row * 7 + column * 3 + self.seed
+                image = self.wall_tiles[0 if value % 5 else 1 + value % 4]
+                surface.blit(image, (x, y))
+                column += 1
+            row += 1
+
+        x = screen_rect.left
+        column = 0
+        while x < screen_rect.right:
+            value = segment_index * 5 + column * 3 + self.seed
+            image = self.ground_tiles[value % len(self.ground_tiles)]
+            surface.blit(image, (x, screen_rect.top))
+            x += image.get_width()
+            column += 1
+
+        surface.set_clip(previous_clip)
+
+    def draw_platform(
+        self,
+        surface: pygame.Surface,
+        platform: pygame.Rect,
+        camera_x: int,
+        camera_y: int,
+    ) -> None:
+        if platform.width <= 160:
+            source = self.platform_tiles[(platform.x // 144) % 3]
+        elif platform.width <= 210:
+            source = self.platform_tiles[2]
+        else:
+            source = self.platform_tiles[3 + (platform.x // 240) % 2]
+        image = pygame.transform.scale(source, (platform.width, source.get_height()))
+        surface.blit(image, (platform.x - camera_x, platform.y - camera_y))
+
+    def draw_spikes(
+        self,
+        surface: pygame.Surface,
+        x: int,
+        floor_y: int,
+        width: int,
+        camera_x: int,
+        camera_y: int,
+    ) -> None:
+        draw_x = x - camera_x
+        right = draw_x + width
+        y = floor_y - camera_y - self.spike.get_height()
+        while draw_x < right:
+            surface.blit(self.spike, (draw_x, y))
+            draw_x += self.spike.get_width()
