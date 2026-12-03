@@ -2,21 +2,11 @@
 
 from pathlib import Path
 import math
-import random
 
 import pygame
 
 from enemy import Enemy, EnemyAnimationSpec, EnemyAnimator
 from settings import (
-    BEAST_CHARGE_COOLDOWN,
-    BEAST_CHARGE_DURATION,
-    BEAST_CHARGE_SPEED,
-    BEAST_DAMAGE,
-    BEAST_DETECTION_RANGE,
-    BEAST_HEIGHT,
-    BEAST_MAX_HEALTH,
-    BEAST_SPRITE_SIZE,
-    BEAST_WIDTH,
     CULTIST_ATTACK_COOLDOWN,
     CULTIST_ATTACK_RANGE,
     CULTIST_DAMAGE,
@@ -27,18 +17,25 @@ from settings import (
     CULTIST_REVEAL_RANGE,
     CULTIST_SPRITE_SIZE,
     CULTIST_WIDTH,
-    ENEMY_KNOCKBACK_SPEED,
-    ENEMY_RESPAWN_DELAY,
-    FLAME_CHASE_SPEED,
-    FLAME_DAMAGE,
-    FLAME_DASH_COOLDOWN,
-    FLAME_DASH_DURATION,
-    FLAME_DASH_SPEED,
-    FLAME_DETECTION_RANGE,
-    FLAME_HEIGHT,
-    FLAME_MAX_HEALTH,
-    FLAME_SPRITE_SIZE,
-    FLAME_WIDTH,
+    FLYING_EYE_CHASE_SPEED,
+    FLYING_EYE_DAMAGE,
+    FLYING_EYE_DASH_COOLDOWN,
+    FLYING_EYE_DASH_DURATION,
+    FLYING_EYE_DASH_SPEED,
+    FLYING_EYE_DETECTION_RANGE,
+    FLYING_EYE_HEIGHT,
+    FLYING_EYE_MAX_HEALTH,
+    FLYING_EYE_SPRITE_SIZE,
+    FLYING_EYE_WIDTH,
+    MUSHROOM_CHARGE_COOLDOWN,
+    MUSHROOM_CHARGE_DURATION,
+    MUSHROOM_CHARGE_SPEED,
+    MUSHROOM_DAMAGE,
+    MUSHROOM_DETECTION_RANGE,
+    MUSHROOM_HEIGHT,
+    MUSHROOM_MAX_HEALTH,
+    MUSHROOM_SPRITE_SIZE,
+    MUSHROOM_WIDTH,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
     ZOMBIE_ATTACK_COOLDOWN,
@@ -75,24 +72,6 @@ def _grid_row(
             pygame.transform.scale(sheet.subsurface(source).copy(), target_size)
         )
     return frames
-
-
-def _directional_sheet(
-    path: Path, target_size: tuple[int, int]
-) -> dict[str, list[pygame.Surface]]:
-    """Load four animation frames for each viewing direction."""
-    sheet = pygame.image.load(path).convert_alpha()
-    directions = {"front": 0, "back": 1, "left": 2, "right": 3}
-    return {
-        name: [
-            pygame.transform.scale(
-                sheet.subsurface(pygame.Rect(column * 16, row * 16, 16, 16)).copy(),
-                target_size,
-            )
-            for row in range(4)
-        ]
-        for name, column in directions.items()
-    }
 
 
 class Zombie(Enemy):
@@ -393,117 +372,72 @@ class Cultist(Enemy):
             self.projectile.draw(surface, camera_x, camera_y)
 
 
-class DirectionalEnemy(Enemy):
-    """Base for four-direction idle sheets with procedural combat reactions."""
+class Mushroom(Enemy):
+    """Ground sentinel that replaces the Beast while retaining its charge role."""
 
-    ORIENTATIONS = ("left", "front", "right", "back")
-
-    def __init__(self, *args, seed: int, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.orientation = "left"
-        self.look_elapsed = 0.0
-        self.look_duration = 1.1
-        self.hurt_remaining = 0.0
-        self.death_elapsed = 0.0
-        self.rng = random.Random(seed)
-
-    def _choose_idle_orientation(self) -> None:
-        choices = [name for name in self.ORIENTATIONS if name != self.orientation]
-        self.orientation = self.rng.choice(choices)
-        self.animator.play(self.orientation, restart=True)
-        self.look_elapsed = 0.0
-        self.look_duration = self.rng.uniform(0.85, 1.7)
-
-    def _update_idle_look(self, dt: float) -> None:
-        self.look_elapsed += dt
-        if self.look_elapsed >= self.look_duration:
-            self._choose_idle_orientation()
-        self.animator.update(dt)
-
-    def take_damage(self, amount: int, attack_id: int, strike_direction: int) -> bool:
-        if not self.active or attack_id == self.last_hit_attack_id:
-            return False
-        self.last_hit_attack_id = attack_id
-        self.health = max(0, self.health - amount)
-        self.velocity.x = strike_direction * ENEMY_KNOCKBACK_SPEED
-        if self.health <= 0:
-            self.active = False
-            self.state = "death"
-            self.death_elapsed = 0.0
-            self.respawn_elapsed = 0.0
-        else:
-            self.state = "hurt"
-            self.hurt_remaining = 0.16
-        return True
-
-    def _update_procedural_death(self, dt: float) -> bool:
-        if self.active:
-            return False
-        self.respawn_elapsed += dt
-        self.death_elapsed += dt
-        if self.death_elapsed >= 0.5:
-            self.visible = False
-        if self.respawn_elapsed >= ENEMY_RESPAWN_DELAY:
-            self.reset()
-            self.orientation = "left"
-            self.animator.play("left", restart=True)
-        return True
-
-    def _reset_behavior(self) -> None:
-        self.orientation = "left"
-        self.look_elapsed = 0.0
-        self.look_duration = 1.1
-        self.hurt_remaining = 0.0
-        self.death_elapsed = 0.0
-
-    def draw(
-        self, surface: pygame.Surface, camera_x: int = 0, camera_y: int = 0
-    ) -> None:
-        if not self.visible:
-            return
-        image = self.animator.frame(1)
-        if self.state == "hurt":
-            image = image.copy()
-            image.fill((95, 95, 95, 0), special_flags=pygame.BLEND_RGBA_ADD)
-        elif self.state == "death":
-            image = image.copy()
-            image.set_alpha(round(255 * max(0.0, 1.0 - self.death_elapsed / 0.5)))
-        rect = image.get_rect(
-            centerx=self.rect.centerx - camera_x,
-            bottom=self.rect.bottom - camera_y + self.sprite_ground_sink,
-        )
-        if rect.right >= 0 and rect.left <= SCREEN_WIDTH:
-            surface.blit(image, rect)
-
-
-class Beast(DirectionalEnemy):
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
+    SPECS = {
+        "idle": EnemyAnimationSpec(6.0),
+        "run": EnemyAnimationSpec(10.0),
+        "attack": EnemyAnimationSpec(14.0, loop=False),
+        "hurt": EnemyAnimationSpec(11.0, loop=False),
+        "death": EnemyAnimationSpec(8.0, loop=False),
+    }
 
     def __init__(self, spawn: tuple[int, int], patrol_bounds: tuple[int, int]) -> None:
-        if Beast._animation_cache is None:
-            Beast._animation_cache = _directional_sheet(
-                Path("animations/enemy/Beast/Beast.png"), BEAST_SPRITE_SIZE
-            )
-        specs = {name: EnemyAnimationSpec(6.0) for name in self.ORIENTATIONS}
-        animations = dict(Beast._animation_cache)
-        animations["idle"] = animations["left"]
-        specs["idle"] = EnemyAnimationSpec(6.0)
+        if Mushroom._animation_cache is None:
+            root = Path("animations/enemy/Monsters_Creatures_Fantasy/Mushroom")
+            Mushroom._animation_cache = {
+                "idle": _grid_row(
+                    root / "Idle.png",
+                    (150, 150),
+                    0,
+                    range(4),
+                    MUSHROOM_SPRITE_SIZE,
+                ),
+                "run": _grid_row(
+                    root / "Run.png",
+                    (150, 150),
+                    0,
+                    range(8),
+                    MUSHROOM_SPRITE_SIZE,
+                ),
+                "attack": _grid_row(
+                    root / "Attack.png",
+                    (150, 150),
+                    0,
+                    range(8),
+                    MUSHROOM_SPRITE_SIZE,
+                ),
+                "hurt": _grid_row(
+                    root / "Take Hit.png",
+                    (150, 150),
+                    0,
+                    range(4),
+                    MUSHROOM_SPRITE_SIZE,
+                ),
+                "death": _grid_row(
+                    root / "Death.png",
+                    (150, 150),
+                    0,
+                    range(4),
+                    MUSHROOM_SPRITE_SIZE,
+                ),
+            }
         super().__init__(
             spawn,
             patrol_bounds,
-            size=(BEAST_WIDTH, BEAST_HEIGHT),
-            sprite_ground_sink=0,
-            max_health=BEAST_MAX_HEALTH,
-            damage=BEAST_DAMAGE,
-            animator=EnemyAnimator(animations, specs, "left"),
-            seed=spawn[0] * 31,
+            size=(MUSHROOM_WIDTH, MUSHROOM_HEIGHT),
+            sprite_ground_sink=2,
+            max_health=MUSHROOM_MAX_HEALTH,
+            damage=MUSHROOM_DAMAGE,
+            animator=EnemyAnimator(Mushroom._animation_cache, self.SPECS, "idle"),
         )
         self.charge_cooldown = 0.0
         self.charge_remaining = 0.0
         self.warning_remaining = 0.0
 
     def _reset_behavior(self) -> None:
-        super()._reset_behavior()
         self.charge_cooldown = 0.0
         self.charge_remaining = 0.0
         self.warning_remaining = 0.0
@@ -515,30 +449,32 @@ class Beast(DirectionalEnemy):
         one_way_rects: list[pygame.Rect],
         dt: float,
     ) -> None:
-        if self._update_procedural_death(dt):
+        if not self.active:
+            self._update_dead(collision_rects, one_way_rects, dt)
             return
         if self.state == "hurt":
-            self.hurt_remaining -= dt
+            self.velocity.x *= max(0.0, 1.0 - 7.0 * dt)
             self._move_physics(collision_rects, one_way_rects, dt)
-            if self.hurt_remaining <= 0.0:
+            if self.animator.update(dt):
                 self.state = "idle"
+                self.animator.play("idle", restart=True)
             return
 
         self.charge_cooldown = max(0.0, self.charge_cooldown - dt)
         delta_x = player_rect.centerx - self.rect.centerx
         vertical_overlap = abs(player_rect.centery - self.rect.centery) < 100
+        self.facing = 1 if delta_x >= 0 else -1
+
         if self.state == "warning":
             self.warning_remaining -= dt
             self.velocity.x = 0.0
-            self.orientation = "right" if delta_x >= 0 else "left"
-            self.animator.play(self.orientation)
-            self.animator.update(dt)
             self._move_physics(collision_rects, one_way_rects, dt)
+            self.animator.update(dt)
             if self.warning_remaining <= 0.0:
                 self.state = "charge"
-                self.charge_remaining = BEAST_CHARGE_DURATION
-                self.facing = 1 if delta_x >= 0 else -1
-                self.velocity.x = self.facing * BEAST_CHARGE_SPEED
+                self.charge_remaining = MUSHROOM_CHARGE_DURATION
+                self.velocity.x = self.facing * MUSHROOM_CHARGE_SPEED
+                self.animator.play("run", restart=True)
             return
         if self.state == "charge":
             self.charge_remaining -= dt
@@ -546,50 +482,81 @@ class Beast(DirectionalEnemy):
             self.animator.update(dt)
             if self.charge_remaining <= 0.0 or self.velocity.x == 0.0:
                 self.state = "idle"
-                self.charge_cooldown = BEAST_CHARGE_COOLDOWN
+                self.charge_cooldown = MUSHROOM_CHARGE_COOLDOWN
+                self.animator.play("idle", restart=True)
             return
 
         self.velocity.x = 0.0
         self._move_physics(collision_rects, one_way_rects, dt)
         if (
-            abs(delta_x) <= BEAST_DETECTION_RANGE
+            abs(delta_x) <= MUSHROOM_DETECTION_RANGE
             and vertical_overlap
             and self.charge_cooldown <= 0.0
         ):
             self.state = "warning"
             self.warning_remaining = 0.48
-            self.orientation = "right" if delta_x >= 0 else "left"
-            self.animator.play(self.orientation, restart=True)
+            self.animator.play("attack", restart=True)
         else:
             self.state = "idle"
-            self._update_idle_look(dt)
+            self.animator.play("idle")
+            self.animator.update(dt)
 
     @property
     def active_attack_hitbox(self) -> pygame.Rect | None:
         return self.rect.inflate(12, 6) if self.active and self.state == "charge" else None
 
 
-class Flame(DirectionalEnemy):
+class FlyingEye(Enemy):
+    """Small airborne dash enemy replacing the Flame."""
+
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
+    SPECS = {
+        "idle": EnemyAnimationSpec(9.0),
+        "flight": EnemyAnimationSpec(9.0),
+        "attack": EnemyAnimationSpec(14.0, loop=False),
+        "hurt": EnemyAnimationSpec(12.0, loop=False),
+        "death": EnemyAnimationSpec(9.0, loop=False),
+    }
 
     def __init__(self, spawn: tuple[int, int], patrol_bounds: tuple[int, int]) -> None:
-        if Flame._animation_cache is None:
-            Flame._animation_cache = _directional_sheet(
-                Path("animations/enemy/Flame/SpriteSheet.png"), FLAME_SPRITE_SIZE
+        if FlyingEye._animation_cache is None:
+            root = Path("animations/enemy/Monsters_Creatures_Fantasy/Flying eye")
+            flight = _grid_row(
+                root / "Flight.png", (150, 150), 0, range(8), FLYING_EYE_SPRITE_SIZE
             )
-        specs = {name: EnemyAnimationSpec(8.0) for name in self.ORIENTATIONS}
-        animations = dict(Flame._animation_cache)
-        animations["idle"] = animations["left"]
-        specs["idle"] = EnemyAnimationSpec(8.0)
+            FlyingEye._animation_cache = {
+                "idle": flight,
+                "flight": flight,
+                "attack": _grid_row(
+                    root / "Attack.png",
+                    (150, 150),
+                    0,
+                    range(8),
+                    FLYING_EYE_SPRITE_SIZE,
+                ),
+                "hurt": _grid_row(
+                    root / "Take Hit.png",
+                    (150, 150),
+                    0,
+                    range(4),
+                    FLYING_EYE_SPRITE_SIZE,
+                ),
+                "death": _grid_row(
+                    root / "Death.png",
+                    (150, 150),
+                    0,
+                    range(4),
+                    FLYING_EYE_SPRITE_SIZE,
+                ),
+            }
         super().__init__(
             spawn,
             patrol_bounds,
-            size=(FLAME_WIDTH, FLAME_HEIGHT),
+            size=(FLYING_EYE_WIDTH, FLYING_EYE_HEIGHT),
             sprite_ground_sink=0,
-            max_health=FLAME_MAX_HEALTH,
-            damage=FLAME_DAMAGE,
-            animator=EnemyAnimator(animations, specs, "front"),
-            seed=spawn[0] * 47,
+            max_health=FLYING_EYE_MAX_HEALTH,
+            damage=FLYING_EYE_DAMAGE,
+            animator=EnemyAnimator(FlyingEye._animation_cache, self.SPECS, "idle"),
         )
         self.home = pygame.Vector2(spawn)
         self.dash_cooldown = 0.8
@@ -598,7 +565,6 @@ class Flame(DirectionalEnemy):
         self.elapsed = 0.0
 
     def _reset_behavior(self) -> None:
-        super()._reset_behavior()
         self.home = self.spawn.copy()
         self.dash_cooldown = 0.8
         self.dash_remaining = 0.0
@@ -616,7 +582,8 @@ class Flame(DirectionalEnemy):
             self.rect.topleft = (round(self.position.x), round(self.position.y))
             self.velocity.update(0.0, 0.0)
         self.position.x = max(
-            self.patrol_left, min(self.position.x, self.patrol_right - self.rect.width)
+            self.patrol_left,
+            min(self.position.x, self.patrol_right - self.rect.width),
         )
         self.position.y = max(180.0, min(self.position.y, SCREEN_HEIGHT - 150.0))
         self.rect.topleft = (round(self.position.x), round(self.position.y))
@@ -628,33 +595,37 @@ class Flame(DirectionalEnemy):
         one_way_rects: list[pygame.Rect],
         dt: float,
     ) -> None:
-        if self._update_procedural_death(dt):
+        if not self.active:
+            self._update_dead(collision_rects, one_way_rects, dt)
             return
         self.elapsed += dt
         if self.state == "hurt":
-            self.hurt_remaining -= dt
             self.velocity *= max(0.0, 1.0 - 8.0 * dt)
             self._move_floating(collision_rects, dt)
-            if self.hurt_remaining <= 0.0:
+            if self.animator.update(dt):
                 self.state = "idle"
+                self.animator.play("flight", restart=True)
             return
 
         delta = pygame.Vector2(
             player_rect.centerx - self.rect.centerx,
             player_rect.centery - self.rect.centery,
         )
+        self.facing = 1 if delta.x >= 0 else -1
         self.dash_cooldown = max(0.0, self.dash_cooldown - dt)
         if self.state == "warning":
             self.warning_remaining -= dt
             self.velocity.update(0.0, 0.0)
-            self.orientation = "right" if delta.x >= 0 else "left"
-            self.animator.play(self.orientation)
             self.animator.update(dt)
             if self.warning_remaining <= 0.0:
                 self.state = "dash"
-                self.dash_remaining = FLAME_DASH_DURATION
-                direction = delta.normalize() if delta.length_squared() else pygame.Vector2(1, 0)
-                self.velocity = direction * FLAME_DASH_SPEED
+                self.dash_remaining = FLYING_EYE_DASH_DURATION
+                direction = (
+                    delta.normalize()
+                    if delta.length_squared()
+                    else pygame.Vector2(1, 0)
+                )
+                self.velocity = direction * FLYING_EYE_DASH_SPEED
             return
         if self.state == "dash":
             self.dash_remaining -= dt
@@ -662,47 +633,48 @@ class Flame(DirectionalEnemy):
             self.animator.update(dt)
             if self.dash_remaining <= 0.0 or self.velocity.length_squared() == 0:
                 self.state = "idle"
-                self.dash_cooldown = FLAME_DASH_COOLDOWN
+                self.dash_cooldown = FLYING_EYE_DASH_COOLDOWN
+                self.animator.play("flight", restart=True)
             return
 
-        if delta.length() <= FLAME_DETECTION_RANGE:
-            self.orientation = "right" if delta.x >= 0 else "left"
-            self.animator.play(self.orientation)
+        self.animator.play("flight")
+        if delta.length() <= FLYING_EYE_DETECTION_RANGE:
             if delta.length_squared():
-                self.velocity = delta.normalize() * FLAME_CHASE_SPEED
+                self.velocity = delta.normalize() * FLYING_EYE_CHASE_SPEED
             self._move_floating(collision_rects, dt)
             self.animator.update(dt)
             if self.dash_cooldown <= 0.0 and delta.length() < 300:
                 self.state = "warning"
                 self.warning_remaining = 0.38
+                self.animator.play("attack", restart=True)
         else:
             target_y = self.home.y + math.sin(self.elapsed * 1.8) * 18
             self.velocity.x = (self.home.x - self.position.x) * 0.8
             self.velocity.y = (target_y - self.position.y) * 0.8
             self._move_floating(collision_rects, dt)
             self.state = "idle"
-            self._update_idle_look(dt)
+            self.animator.update(dt)
 
     @property
     def active_attack_hitbox(self) -> pygame.Rect | None:
-        return self.rect.inflate(10, 10) if self.active and self.state == "dash" else None
+        return self.rect.inflate(8, 8) if self.active and self.state == "dash" else None
 
 
 def create_level_two_enemies() -> list[Enemy]:
     """Populate the crypt with distinct melee, ambush, sentinel, and flying threats."""
     enemies: list[Enemy] = [
         Zombie((520, 670 - ZOMBIE_HEIGHT), (260, 690)),
-        Beast((930, 670 - BEAST_HEIGHT), (820, 1070)),
-        Flame((1480, 390), (1320, 2030)),
+        Mushroom((930, 670 - MUSHROOM_HEIGHT), (820, 1070)),
+        FlyingEye((1480, 390), (1320, 2030)),
         Cultist((1990, 670 - CULTIST_HEIGHT), (1870, 2130)),
         Zombie((2520, 620 - ZOMBIE_HEIGHT), (2400, 3020)),
-        Beast((2890, 620 - BEAST_HEIGHT), (2460, 3070)),
-        Flame((3770, 360), (3400, 4250)),
+        Mushroom((2890, 620 - MUSHROOM_HEIGHT), (2460, 3070)),
+        FlyingEye((3770, 360), (3400, 4250)),
         Cultist((4270, 670 - CULTIST_HEIGHT), (4050, 4350)),
         Zombie((5600, 670 - ZOMBIE_HEIGHT), (5480, 6250)),
-        Flame((6040, 380), (5500, 6360)),
+        FlyingEye((6040, 380), (5500, 6360)),
         Cultist((7250, 620 - CULTIST_HEIGHT), (7000, 7440)),
-        Beast((8210, 670 - BEAST_HEIGHT), (7840, 8500)),
+        Mushroom((8210, 670 - MUSHROOM_HEIGHT), (7840, 8500)),
         Zombie((8990, 670 - ZOMBIE_HEIGHT), (8850, 9300)),
     ]
     return enemies
