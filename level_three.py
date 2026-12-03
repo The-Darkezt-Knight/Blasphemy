@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 
 import pygame
 
@@ -11,6 +12,7 @@ from settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 LEVEL_THREE_WIDTH = 9000
 OSSUARY_FLOOR_Y = 670
+PIXEL_SCALE = 3
 CHECKPOINT_GLOW_DURATION = 0.65
 
 
@@ -105,10 +107,14 @@ class LevelThree:
 
         self.world_art = DungeonTileset(seed=3303)
         self.decorations: dict[str, pygame.Surface] = {}
-        self.entrance_image = self.world_art.entrance.copy()
-        self.exit_image = self.world_art.exit.copy()
+        root = Path("animations") / "level 3 assets"
+        self.entrance_image = self._load_scaled(root / "lvl3_alcove.png")
+        self.entrance_image.fill(
+            (86, 104, 112, 255), special_flags=pygame.BLEND_RGBA_MULT
+        )
+        self.exit_image = self._load_scaled(root / "lvl3_alcove.png")
         self.exit_image.fill(
-            (222, 182, 150, 255), special_flags=pygame.BLEND_RGBA_MULT
+            (132, 105, 78, 255), special_flags=pygame.BLEND_RGBA_MULT
         )
         self.entrance_image_rect = self.entrance_image.get_rect(
             midbottom=(76, OSSUARY_FLOOR_Y + 5)
@@ -118,7 +124,7 @@ class LevelThree:
             midbottom=(self.exit_rect.centerx, OSSUARY_FLOOR_Y + 5)
         )
 
-        checkpoint = self.world_art.checkpoint
+        checkpoint = self._load_scaled(root / "lvl3_skull_pile.png")
         self.checkpoint_inactive = checkpoint.copy()
         self.checkpoint_inactive.fill(
             (83, 73, 78, 185), special_flags=pygame.BLEND_RGBA_MULT
@@ -126,6 +132,14 @@ class LevelThree:
         self.checkpoint_active = checkpoint.copy()
         self.checkpoint_active.fill(
             (124, 148, 166, 255), special_flags=pygame.BLEND_RGBA_MULT
+        )
+
+    @staticmethod
+    def _load_scaled(path: Path) -> pygame.Surface:
+        image = pygame.image.load(path).convert_alpha()
+        return pygame.transform.scale(
+            image,
+            (image.get_width() * PIXEL_SCALE, image.get_height() * PIXEL_SCALE),
         )
 
     @property
