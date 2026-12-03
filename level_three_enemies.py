@@ -32,6 +32,7 @@ from settings import (
     GOBLIN_PATROL_SPEED,
     GOBLIN_SPRITE_SIZE,
     GOBLIN_WIDTH,
+    LEVEL_THREE_RESPAWN_DELAY,
     MUSHROOM_APPROACH_SPEED,
     MUSHROOM_DAMAGE,
     MUSHROOM_DETECTION_RANGE,
@@ -514,37 +515,49 @@ class LevelThreeFlyingEye(Enemy):
 
 
 def create_level_three_enemies() -> list[Enemy]:
-    """Populate Level 3 ossuary segments with Slimes (all 3 colors), Goblins, and upgraded threats."""
-    return [
+    """Populate Level 3 ossuary segments with increased enemy density and faster respawns."""
+    enemies: list[Enemy] = [
         # Segment 1: (0, 670, 1050)
         Slime((420, 670 - SLIME_HEIGHT), (260, 620), "Blue"),
+        Zombie((620, 670 - ZOMBIE_HEIGHT), (480, 960)),
         Goblin((780, 670 - GOBLIN_HEIGHT), (640, 1010)),
         # Segment 2: (1210, 620, 900)
         Slime((1420, 620 - SLIME_HEIGHT), (1250, 1680), "Green"),
+        Goblin((1560, 620 - GOBLIN_HEIGHT), (1260, 1820)),
         LevelThreeMushroom((1840, 620 - MUSHROOM_HEIGHT), (1620, 2070)),
         LevelThreeFlyingEye((1720, 390), (1350, 2120)),
         # Segment 3: (2290, 670, 1000) — checkpoint at 2430
+        LevelThreeFlyingEye((2700, 380), (2340, 3220)),
         Cultist((2780, 670 - CULTIST_HEIGHT), (2620, 2940)),
         Zombie((2920, 670 - ZOMBIE_HEIGHT), (2660, 3250)),
         Slime((3040, 670 - SLIME_HEIGHT), (2720, 3250), "Red"),
         # Segment 4: (3460, 590, 680)
         Goblin((3680, 590 - GOBLIN_HEIGHT), (3490, 4100)),
+        Zombie((3820, 590 - ZOMBIE_HEIGHT), (3500, 4100)),
         Slime((3950, 590 - SLIME_HEIGHT), (3640, 4110), "Green"),
         LevelThreeFlyingEye((3780, 360), (3360, 4220)),
         # Segment 5: (4320, 670, 1000)
         Zombie((4520, 670 - ZOMBIE_HEIGHT), (4350, 4880)),
+        Slime((4720, 670 - SLIME_HEIGHT), (4380, 5100), "Red"),
+        Goblin((4800, 670 - GOBLIN_HEIGHT), (4420, 5240)),
         LevelThreeMushroom((4960, 670 - MUSHROOM_HEIGHT), (4700, 5280)),
         Cultist((5160, 670 - CULTIST_HEIGHT), (5000, 5290)),
         # Segment 6: (5500, 610, 720) — checkpoint at 5630
         Slime((5860, 610 - SLIME_HEIGHT), (5740, 6180), "Blue"),
+        LevelThreeFlyingEye((5920, 360), (5540, 6200)),
         Goblin((6040, 610 - GOBLIN_HEIGHT), (5780, 6190)),
         # Segment 7: (6400, 670, 900)
         Slime((6580, 670 - SLIME_HEIGHT), (6430, 6920), "Red"),
+        Goblin((6840, 670 - GOBLIN_HEIGHT), (6440, 7180)),
         LevelThreeFlyingEye((6860, 380), (6360, 7320)),
         LevelThreeMushroom((7060, 670 - MUSHROOM_HEIGHT), (6800, 7260)),
         # Segment 8: (7480, 600, 640)
         Slime((7620, 600 - SLIME_HEIGHT), (7510, 7950), "Green"),
+        LevelThreeFlyingEye((7800, 350), (7480, 8120)),
         Goblin((7840, 600 - GOBLIN_HEIGHT), (7520, 8090)),
         Cultist((8010, 600 - CULTIST_HEIGHT), (7860, 8100)),
         # Segment 9: (8290, 670, 710) — Giant Frog boss arena & exit door at 8800
     ]
+    for enemy in enemies:
+        enemy.respawn_delay = LEVEL_THREE_RESPAWN_DELAY
+    return enemies

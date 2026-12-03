@@ -161,7 +161,7 @@ def _make_floating_platform(
 
 
 class LevelFour:
-    """An enemy-free traversal across a heretic cathedral nave."""
+    """Heretic cathedral geometry, checkpoints, and exit portal."""
 
     hazard_damage = 0
 

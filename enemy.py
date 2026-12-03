@@ -175,6 +175,7 @@ class Enemy:
         self.visible = True
         self.state = "idle"
         self.last_hit_attack_id: int | None = None
+        self.respawn_delay = ENEMY_RESPAWN_DELAY
         self.respawn_elapsed = 0.0
 
     def take_damage(self, amount: int, attack_id: int, strike_direction: int) -> bool:
@@ -227,7 +228,7 @@ class Enemy:
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.visible = False
-        if self.respawn_elapsed >= ENEMY_RESPAWN_DELAY:
+        if self.respawn_elapsed >= self.respawn_delay:
             self.reset()
 
     def _move_physics(
@@ -301,9 +302,21 @@ class Enemy:
     def active_attack_hitbox(self) -> pygame.Rect | None:
         return None
 
+    @property
+    def active_attack_hitboxes(self) -> list[tuple[pygame.Rect, int, str]]:
+        """Return active attacks as (hitbox, damage, source_kind) tuples."""
+        hitbox = self.active_attack_hitbox
+        if hitbox is None:
+            return []
+        return [(hitbox, self.damage, "body")]
+
     def consume_active_attack(self) -> None:
         """Remove a disposable attack after it connects, when applicable."""
         return
+
+    def consume_active_attack_kind(self, kind: str) -> None:
+        """Consume a specific attack kind ('body' or 'projectile')."""
+        self.consume_active_attack()
 
     def on_hit_player(self, player: Any) -> None:
         """Apply any secondary status effect when an attack connects."""

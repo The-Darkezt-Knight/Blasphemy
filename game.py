@@ -21,6 +21,7 @@ from giant_frog_boss import GiantFrog
 from level import Level
 from level_five import LevelFive
 from level_four import LevelFour
+from level_four_enemies import create_level_four_enemies
 from level_three import LevelThree
 from level_three_enemies import create_level_three_enemies
 from level_two import LevelTwo
@@ -97,6 +98,26 @@ class Game:
             SCREEN_WIDTH // 2,
             self.death_modal_rect.centery + 82,
         )
+        self.pause_modal_rect = pygame.Rect(0, 0, 480, 430)
+        self.pause_modal_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+        self.pause_music_button = pygame.Rect(0, 0, 340, 46)
+        self.pause_sfx_button = pygame.Rect(0, 0, 340, 46)
+        self.pause_resume_button = pygame.Rect(0, 0, 340, 46)
+        self.pause_menu_button = pygame.Rect(0, 0, 340, 46)
+        self.pause_exit_button = pygame.Rect(0, 0, 340, 46)
+        for index, button in enumerate(
+            (
+                self.pause_resume_button,
+                self.pause_menu_button,
+                self.pause_music_button,
+                self.pause_sfx_button,
+                self.pause_exit_button,
+            )
+        ):
+            button.center = (
+                SCREEN_WIDTH // 2,
+                self.pause_modal_rect.top + 112 + index * 58,
+            )
         self.menu_background = self._create_menu_background()
 
         self.background: (
@@ -146,7 +167,7 @@ class Game:
             self.background = CathedralBackground()
             self.level = LevelFour()
             self.dummy = None
-            self.enemies = []
+            self.enemies = create_level_four_enemies()
             self.boss = None
         else:
             self.background = CatacombBackground()
@@ -204,7 +225,12 @@ class Game:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    self.running = False
+                    if self.state == "playing":
+                        self._pause_game()
+                    elif self.state == "paused":
+                        self._resume_game()
+                    else:
+                        self.running = False
                 elif event.key == pygame.K_F11:
                     self.fullscreen = not self.fullscreen
                     self.screen = self._create_display()
@@ -239,6 +265,19 @@ class Game:
                         self._restart_game()
                     elif self.menu_button.collidepoint(event.pos):
                         self._return_to_menu()
+                elif self.state == "paused":
+                    if self.pause_music_button.collidepoint(event.pos):
+                        if self.audio is not None:
+                            self.audio.toggle_music_mute()
+                    elif self.pause_sfx_button.collidepoint(event.pos):
+                        if self.audio is not None:
+                            self.audio.toggle_sfx_mute()
+                    elif self.pause_resume_button.collidepoint(event.pos):
+                        self._resume_game()
+                    elif self.pause_menu_button.collidepoint(event.pos):
+                        self._return_to_menu()
+                    elif self.pause_exit_button.collidepoint(event.pos):
+                        self.running = False
                 elif (
                     self.state == "playing"
                     and not (
@@ -256,6 +295,16 @@ class Game:
 
     def _restart_game(self) -> None:
         self._load_game()
+        self.state = "playing"
+
+    def _pause_game(self) -> None:
+        if self.player is not None:
+            self.player.clear_requests()
+        if self.audio is not None:
+            self.audio.stop_sword_slash()
+        self.state = "paused"
+
+    def _resume_game(self) -> None:
         self.state = "playing"
 
     def _return_to_menu(self) -> None:
@@ -280,7 +329,7 @@ class Game:
         pygame.display.flip()
 
     def _update(self, dt: float) -> None:
-        if self.state == "menu":
+        if self.state in {"menu", "paused"}:
             return
         if self.state == "game_over":
             self.death_modal_remaining = max(0.0, self.death_modal_remaining - dt)
@@ -381,13 +430,16 @@ class Game:
 
             if enemies_enabled:
                 for enemy in self.enemies:
-                    attack_hitbox = enemy.active_attack_hitbox
-                    if attack_hitbox is not None and attack_hitbox.colliderect(
-                        self.player.rect
-                    ):
-                        if self._damage_player_from(enemy.rect, enemy.damage):
-                            enemy.on_hit_player(self.player)
-                        enemy.consume_active_attack()
+                    for attack_hitbox, attack_damage, attack_kind in enemy.active_attack_hitboxes:
+                        if attack_hitbox.colliderect(self.player.rect):
+                            source_rect = (
+                                attack_hitbox
+                                if attack_kind == "projectile"
+                                else enemy.rect
+                            )
+                            if self._damage_player_from(source_rect, attack_damage):
+                                enemy.on_hit_player(self.player)
+                            enemy.consume_active_attack_kind(attack_kind)
                 self._resolve_enemy_body_collisions()
 
             if self.boss is not None:
@@ -566,6 +618,8 @@ class Game:
             self._draw_debug_panel()
         if self.level_complete:
             self._draw_level_complete()
+        if self.state == "paused":
+            self._draw_pause_modal()
         if self.state == "game_over":
             self._draw_death_modal()
         pygame.display.flip()
@@ -684,6 +738,51 @@ class Game:
         )
         fill_width = round(bar_width * max(0.0, min(1.0, progress)))
         pygame.draw.rect(self.screen, (177, 48, 57), (bar_x, bar_y, fill_width, 6))
+
+    def _draw_pause_modal(self) -> None:
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((5, 7, 10, 175))
+        self.screen.blit(overlay, (0, 0))
+
+        modal_surface = pygame.Surface(self.pause_modal_rect.size, pygame.SRCALPHA)
+        modal_surface.fill((14, 15, 22, 242))
+        self.screen.blit(modal_surface, self.pause_modal_rect.topleft)
+        pygame.draw.rect(
+            self.screen,
+            (153, 116, 101),
+            self.pause_modal_rect,
+            width=2,
+            border_radius=8,
+        )
+
+        title = self.large_font.render("PAUSED", True, (226, 214, 202))
+        self.screen.blit(
+            title,
+            title.get_rect(
+                center=(SCREEN_WIDTH // 2, self.pause_modal_rect.top + 48)
+            ),
+        )
+
+        music_muted = self.audio.music_muted if self.audio is not None else False
+        sfx_muted = self.audio.sfx_muted if self.audio is not None else False
+        music_label = "MUSIC: MUTED" if music_muted else "MUSIC: ON"
+        sfx_label = "SLASH SFX: MUTED" if sfx_muted else "SLASH SFX: ON"
+
+        self._draw_button(
+            self.pause_resume_button, "RESUME", self.modal_button_font
+        )
+        self._draw_button(
+            self.pause_menu_button, "RETURN TO MAIN MENU", self.modal_button_font
+        )
+        self._draw_button(
+            self.pause_music_button, music_label, self.modal_button_font
+        )
+        self._draw_button(
+            self.pause_sfx_button, sfx_label, self.modal_button_font
+        )
+        self._draw_button(
+            self.pause_exit_button, "EXIT", self.modal_button_font
+        )
 
     def _draw_health_bar(self) -> None:
         x, y, width, height = SCREEN_WIDTH - 330, 28, 285, 28
@@ -819,8 +918,9 @@ class Game:
             2: "You reached the end of the Forgotten Crypt preview.",
             3: "You crossed the silent halls of the Bone Ossuary.",
             4: "You climbed beyond the desecrated cathedral nave.",
+            5: "You traversed the depths of the Crimson Catacombs.",
         }
-        subtitle_text = subtitles[self.selected_level]
+        subtitle_text = subtitles.get(self.selected_level, "Level cleared.")
         subtitle = self.font.render(subtitle_text, True, TEXT_COLOR)
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
