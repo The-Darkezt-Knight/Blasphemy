@@ -5,4 +5,4 @@ from dungeon_world import DungeonBackground
 
 class OssuaryBackground(DungeonBackground):
     def __init__(self) -> None:
-        super().__init__(seed=3303, wall_tint=(142, 153, 158))
+        super().__init__(seed=3303, wall_tint=(115, 126, 131))
