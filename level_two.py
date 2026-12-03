@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+from pathlib import Path
 
 import pygame
 
@@ -11,6 +12,7 @@ from settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 LEVEL_TWO_WIDTH = 9600
 CRYPT_FLOOR_Y = 670
+PIXEL_SCALE = 3
 SPIKE_DAMAGE = 18
 CHECKPOINT_GLOW_DURATION = 0.65
 
@@ -127,8 +129,10 @@ class LevelTwo:
 
         self.world_art = DungeonTileset(seed=2202)
         self.decorations: dict[str, pygame.Surface] = {}
-        self.entrance_image = self.world_art.entrance
-        self.exit_image = self.world_art.exit
+        root = Path("animations") / "level 2 assets"
+        atlas = pygame.image.load(root / "Tilesetv3.png").convert_alpha()
+        self.exit_image = self._atlas_region(atlas, 0, 28, 2, 3)
+        self.entrance_image = self.exit_image
         self.entrance_image_rect = self.entrance_image.get_rect(
             midbottom=(62, CRYPT_FLOOR_Y + 4)
         )
@@ -137,7 +141,9 @@ class LevelTwo:
             midbottom=(self.exit_rect.centerx, CRYPT_FLOOR_Y + 4)
         )
 
-        checkpoint_source = self.world_art.checkpoint
+        checkpoint_source = self._load_scaled(
+            root / "lvl2_wall_relief_arch.png"
+        )
         self.checkpoint_inactive = checkpoint_source.copy()
         self.checkpoint_inactive.fill(
             (72, 70, 92, 190), special_flags=pygame.BLEND_RGBA_MULT
@@ -145,6 +151,37 @@ class LevelTwo:
         self.checkpoint_active = checkpoint_source.copy()
         self.checkpoint_active.fill(
             (132, 145, 215, 255), special_flags=pygame.BLEND_RGBA_MULT
+        )
+
+    @staticmethod
+    def _load_scaled(path: Path) -> pygame.Surface:
+        image = pygame.image.load(path).convert_alpha()
+        return pygame.transform.scale(
+            image,
+            (image.get_width() * PIXEL_SCALE, image.get_height() * PIXEL_SCALE),
+        )
+
+    @staticmethod
+    def _atlas_region(
+        atlas: pygame.Surface,
+        column: int,
+        row: int,
+        width_in_tiles: int,
+        height_in_tiles: int,
+    ) -> pygame.Surface:
+        source = pygame.Rect(
+            column * 16,
+            row * 16,
+            width_in_tiles * 16,
+            height_in_tiles * 16,
+        )
+        image = atlas.subsurface(source).copy()
+        return pygame.transform.scale(
+            image,
+            (
+                image.get_width() * PIXEL_SCALE,
+                image.get_height() * PIXEL_SCALE,
+            ),
         )
 
     @property
