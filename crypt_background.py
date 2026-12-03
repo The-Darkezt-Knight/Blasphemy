@@ -5,4 +5,4 @@ from dungeon_world import DungeonBackground
 
 class CryptBackground(DungeonBackground):
     def __init__(self) -> None:
-        super().__init__(seed=2202, wall_tint=(132, 146, 154))
+        super().__init__(seed=2202, wall_tint=(108, 121, 128))
