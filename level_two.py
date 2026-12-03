@@ -2,16 +2,15 @@
 
 from dataclasses import dataclass
 import math
-from pathlib import Path
 
 import pygame
 
+from dungeon_world import DungeonTileset
 from settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 
 LEVEL_TWO_WIDTH = 9600
 CRYPT_FLOOR_Y = 670
-PIXEL_SCALE = 3
 SPIKE_DAMAGE = 18
 CHECKPOINT_GLOW_DURATION = 0.65
 
@@ -87,22 +86,9 @@ SPIKE_LAYOUT = (
     SpikeSpec(9060, 670, 96),
 )
 
-DECORATION_LAYOUT = (
-    DecorationSpec("pillar", 360),
-    DecorationSpec("urn", 980, foreground=True),
-    DecorationSpec("sarcophagus", 1390),
-    DecorationSpec("relief", 1790),
-    DecorationSpec("pillar", 2460, 620),
-    DecorationSpec("urn", 3010, 620, foreground=True, flip=True),
-    DecorationSpec("sarcophagus", 4220),
-    DecorationSpec("relief", 5030, 590),
-    DecorationSpec("pillar", 5550),
-    DecorationSpec("urn", 6250, foreground=True),
-    DecorationSpec("sarcophagus", 7150, 620, flip=True),
-    DecorationSpec("relief", 7400, 620),
-    DecorationSpec("pillar", 8390),
-    DecorationSpec("urn", 8895, foreground=True, flip=True),
-)
+# Furniture will return in the next asset pass. Keeping this empty prevents the
+# old crypt furniture from clashing with the new shared world art.
+DECORATION_LAYOUT: tuple[DecorationSpec, ...] = ()
 
 
 class LevelTwo:
@@ -139,24 +125,11 @@ class LevelTwo:
         self.checkpoint_glow_index: int | None = None
         self.checkpoint_glow_remaining = 0.0
 
-        root = Path("animations") / "level 2 assets"
-        self.wall_tile = self._load_scaled(root / "lvl2_stone_wall.png")
-        self.decorations = {
-            "pillar": self._load_scaled(root / "lvl2_pillar_tomb.png"),
-            "sarcophagus": self._load_scaled(root / "lvl2_sarcophagus.png"),
-            "urn": self._load_scaled(root / "lvl2_urn_cluster.png"),
-            "relief": self._load_scaled(root / "lvl2_wall_relief_arch.png"),
-        }
-
-        atlas = pygame.image.load(root / "Tilesetv3.png").convert_alpha()
-        self.platform_tiles = (
-            self._atlas_region(atlas, 9, 9, 1, 1),
-            self._atlas_region(atlas, 10, 9, 1, 1),
-            self._atlas_region(atlas, 11, 9, 1, 1),
-        )
-        self.spike_tile = self._atlas_region(atlas, 4, 19, 1, 1)
-        self.exit_image = self._atlas_region(atlas, 0, 28, 2, 3)
-        self.entrance_image_rect = self.exit_image.get_rect(
+        self.world_art = DungeonTileset(seed=2202)
+        self.decorations: dict[str, pygame.Surface] = {}
+        self.entrance_image = self.world_art.entrance
+        self.exit_image = self.world_art.exit
+        self.entrance_image_rect = self.entrance_image.get_rect(
             midbottom=(62, CRYPT_FLOOR_Y + 4)
         )
         self.exit_rect = pygame.Rect(9380, CRYPT_FLOOR_Y - 170, 110, 170)
@@ -164,7 +137,7 @@ class LevelTwo:
             midbottom=(self.exit_rect.centerx, CRYPT_FLOOR_Y + 4)
         )
 
-        checkpoint_source = self.decorations["relief"]
+        checkpoint_source = self.world_art.checkpoint
         self.checkpoint_inactive = checkpoint_source.copy()
         self.checkpoint_inactive.fill(
             (72, 70, 92, 190), special_flags=pygame.BLEND_RGBA_MULT
@@ -172,37 +145,6 @@ class LevelTwo:
         self.checkpoint_active = checkpoint_source.copy()
         self.checkpoint_active.fill(
             (132, 145, 215, 255), special_flags=pygame.BLEND_RGBA_MULT
-        )
-
-    @staticmethod
-    def _load_scaled(path: Path) -> pygame.Surface:
-        image = pygame.image.load(path).convert_alpha()
-        return pygame.transform.scale(
-            image,
-            (image.get_width() * PIXEL_SCALE, image.get_height() * PIXEL_SCALE),
-        )
-
-    @staticmethod
-    def _atlas_region(
-        atlas: pygame.Surface,
-        column: int,
-        row: int,
-        width_in_tiles: int,
-        height_in_tiles: int,
-    ) -> pygame.Surface:
-        source = pygame.Rect(
-            column * 16,
-            row * 16,
-            width_in_tiles * 16,
-            height_in_tiles * 16,
-        )
-        image = atlas.subsurface(source).copy()
-        return pygame.transform.scale(
-            image,
-            (
-                image.get_width() * PIXEL_SCALE,
-                image.get_height() * PIXEL_SCALE,
-            ),
         )
 
     @property
@@ -249,9 +191,9 @@ class LevelTwo:
         self._draw_exit(surface, camera_x, camera_y)
         self._draw_checkpoints(surface, camera_x, camera_y)
 
-        for ground in self.ground_segments:
+        for index, ground in enumerate(self.ground_segments):
             if ground.colliderect(viewport):
-                self._draw_wall_rect(surface, ground, camera_x, camera_y)
+                self._draw_wall_rect(surface, ground, camera_x, camera_y, index)
 
         for platform in self.floating_platforms:
             if platform.colliderect(viewport):
@@ -279,22 +221,10 @@ class LevelTwo:
         rect: pygame.Rect,
         camera_x: int,
         camera_y: int,
+        segment_index: int,
     ) -> None:
-        screen_rect = rect.move(-camera_x, -camera_y)
-        previous_clip = surface.get_clip()
-        surface.set_clip(screen_rect.clip(surface.get_rect()))
-        for y in range(screen_rect.top, screen_rect.bottom, self.wall_tile.get_height()):
-            for x in range(
-                screen_rect.left, screen_rect.right, self.wall_tile.get_width()
-            ):
-                surface.blit(self.wall_tile, (x, y))
-        surface.set_clip(previous_clip)
-        pygame.draw.line(
-            surface,
-            (125, 124, 174),
-            screen_rect.topleft,
-            screen_rect.topright,
-            width=3,
+        self.world_art.draw_ground(
+            surface, rect, camera_x, camera_y, segment_index
         )
 
     def _draw_platform(
@@ -304,16 +234,7 @@ class LevelTwo:
         camera_x: int,
         camera_y: int,
     ) -> None:
-        left_tile, middle_tile, right_tile = self.platform_tiles
-        x = platform.left - camera_x
-        y = platform.top - camera_y - 10
-        surface.blit(left_tile, (x, y))
-        middle_start = x + left_tile.get_width()
-        middle_end = platform.right - camera_x - right_tile.get_width()
-        while middle_start < middle_end:
-            surface.blit(middle_tile, (middle_start, y))
-            middle_start += middle_tile.get_width()
-        surface.blit(right_tile, (platform.right - camera_x - right_tile.get_width(), y))
+        self.world_art.draw_platform(surface, platform, camera_x, camera_y)
 
     def _draw_spikes(
         self,
@@ -322,12 +243,14 @@ class LevelTwo:
         camera_x: int,
         camera_y: int,
     ) -> None:
-        x = spec.x - camera_x
-        y = spec.floor_y - camera_y - self.spike_tile.get_height()
-        right = x + spec.width
-        while x < right:
-            surface.blit(self.spike_tile, (x, y))
-            x += self.spike_tile.get_width()
+        self.world_art.draw_spikes(
+            surface,
+            spec.x,
+            spec.floor_y,
+            spec.width,
+            camera_x,
+            camera_y,
+        )
 
     def _draw_decorations(
         self,
@@ -382,7 +305,10 @@ class LevelTwo:
     def _draw_exit(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
-        for world_rect in (self.entrance_image_rect, self.exit_image_rect):
+        for image, world_rect in (
+            (self.entrance_image, self.entrance_image_rect),
+            (self.exit_image, self.exit_image_rect),
+        ):
             rect = world_rect.move(-camera_x, -camera_y)
             if rect.right >= 0 and rect.left <= SCREEN_WIDTH:
-                surface.blit(self.exit_image, rect)
+                surface.blit(image, rect)
