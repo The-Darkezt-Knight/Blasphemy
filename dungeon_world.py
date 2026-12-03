@@ -12,6 +12,11 @@ ASSET_ROOT = (
     Path("animations") / "new assets" / "level 2 and 3 assets"
 )
 WALL_CELL = (178, 190)
+WALL_OVERLAP = 4
+WALL_STEP = (
+    WALL_CELL[0] - WALL_OVERLAP,
+    WALL_CELL[1] - WALL_OVERLAP,
+)
 DUST_COUNT = 26
 
 
@@ -56,7 +61,6 @@ class DungeonBackground:
 
         for image in self.wall_tiles + self.opening_tiles:
             image.fill((*wall_tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
-            image.set_alpha(238)
         for image in self.ceiling_tiles + self.hanging_tiles:
             image.fill((*wall_tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
 
@@ -107,7 +111,7 @@ class DungeonBackground:
     def _draw_wall_field(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
-        tile_width, tile_height = WALL_CELL
+        tile_width, tile_height = WALL_STEP
         parallax_x = round(camera_x * 0.12)
         parallax_y = round(camera_y * 0.08)
         first_column = parallax_x // tile_width - 1
@@ -196,7 +200,7 @@ class DungeonTileset:
         previous_clip = surface.get_clip()
         surface.set_clip(screen_rect.clip(surface.get_rect()))
 
-        tile_width, tile_height = WALL_CELL
+        tile_width, tile_height = WALL_STEP
         row = 0
         for y in range(screen_rect.top, screen_rect.bottom, tile_height):
             column = 0
