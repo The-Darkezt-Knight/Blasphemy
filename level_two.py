@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pygame
 
-from dungeon_world import DungeonTileset
+from dungeon_world import DungeonTileset, make_floating_platform
 from settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 
@@ -104,7 +104,13 @@ class LevelTwo:
             pygame.Rect(x, y, width, 330) for x, y, width in GROUND_LAYOUT
         ]
         self.floating_platforms = [
-            pygame.Rect(spec.x, spec.y, spec.width, 22)
+            make_floating_platform(
+                spec.x,
+                spec.y,
+                spec.width,
+                22,
+                self.ground_segments,
+            )
             for spec in PLATFORM_LAYOUT
         ]
         self.hazard_rects = [
