@@ -31,6 +31,7 @@ ATTACK_COLUMNS = 8
 ATTACK_ROWS = 4
 ARENA_MIN_X = FINAL_BOSS_ARENA_LEFT + 60
 ARENA_MAX_X = 9280
+BACKGROUND_TRANSFER_DURATION = 1.25
 
 
 def _trim(surface: pygame.Surface) -> pygame.Surface:
@@ -346,9 +347,10 @@ class FinalBoss:
             return
 
         if self.phase == "head_warning":
-            if self.phase_elapsed >= FINAL_BOSS_POOL_WARNING_DURATION:
+            if self.phase_elapsed >= BACKGROUND_TRANSFER_DURATION:
                 self.phase = "head_emerge"
                 self.phase_elapsed = 0.0
+                self.background_visible = False
                 self.visible = True
                 self._update_head_rect(self.head_target_x)
             return
@@ -389,6 +391,14 @@ class FinalBoss:
             self._update_head_rect(self.head_target_x)
             if self.phase_elapsed >= 0.86:
                 self.visible = False
+                self.phase = "background_return"
+                self.phase_elapsed = 0.0
+                self.animation_elapsed = 0.0
+                self.background_visible = True
+            return
+
+        if self.phase == "background_return":
+            if self.phase_elapsed >= BACKGROUND_TRANSFER_DURATION:
                 self._begin_tentacle_phase()
             return
 
@@ -415,6 +425,7 @@ class FinalBoss:
         self.animation_elapsed = 0.0
         self.active = False
         self.visible = False
+        self.background_visible = True
         self.tentacles.clear()
         self.tentacles_launched = 0
         self.tentacle_spawn_timer = 0.45
@@ -475,6 +486,7 @@ class FinalBoss:
         self.animation_elapsed = 0.0
         self.active = False
         self.visible = True
+        self.background_visible = False
         self.tentacles.clear()
         self.shake_remaining = 0.85
 
@@ -515,11 +527,18 @@ class FinalBoss:
             image = _frame(
                 list(reversed(self.background_rows[2])), progress
             )
-        elif self.phase == "dying":
+        elif self.phase == "head_warning":
             progress = min(
-                0.999, self.phase_elapsed / FINAL_BOSS_DEATH_DURATION
+                0.999, self.phase_elapsed / BACKGROUND_TRANSFER_DURATION
             )
-            image = _frame(self.background_rows[3], progress)
+            image = _frame(self.background_rows[2], progress)
+        elif self.phase == "background_return":
+            progress = min(
+                0.999, self.phase_elapsed / BACKGROUND_TRANSFER_DURATION
+            )
+            image = _frame(
+                list(reversed(self.background_rows[2])), progress
+            )
         else:
             index = int(self.animation_elapsed * 5.5) % len(
                 self.background_rows[0]
