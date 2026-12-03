@@ -17,8 +17,14 @@ WALL_STEP = (
     WALL_CELL[0] - WALL_OVERLAP,
     WALL_CELL[1] - WALL_OVERLAP,
 )
+BACKGROUND_WALL_CELL = (122, 130)
+BACKGROUND_WALL_OVERLAP = 3
+BACKGROUND_WALL_STEP = (
+    BACKGROUND_WALL_CELL[0] - BACKGROUND_WALL_OVERLAP,
+    BACKGROUND_WALL_CELL[1] - BACKGROUND_WALL_OVERLAP,
+)
 DUST_COUNT = 26
-STRUCTURE_TINT = (170, 180, 185, 255)
+STRUCTURE_TINT = (154, 164, 169, 255)
 
 
 def _asset_path(number: int) -> Path:
@@ -65,11 +71,11 @@ class DungeonBackground:
         )
 
         self.wall_tiles = [
-            _fit(_load(number), WALL_CELL)
+            _fit(_load(number), BACKGROUND_WALL_CELL)
             for number in (6, 7, 14, 15, 16)
         ]
         self.opening_tiles = [
-            _fit(_load(number), WALL_CELL)
+            _fit(_load(number), BACKGROUND_WALL_CELL)
             for number in (22, 24, 25)
         ]
         self.ceiling_tiles = [_load(number) for number in (30, 31, 32, 33)]
@@ -127,7 +133,7 @@ class DungeonBackground:
     def _draw_wall_field(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
     ) -> None:
-        tile_width, tile_height = WALL_STEP
+        tile_width, tile_height = BACKGROUND_WALL_STEP
         parallax_x = round(camera_x * 0.12)
         parallax_y = round(camera_y * 0.08)
         first_column = parallax_x // tile_width - 1
@@ -158,7 +164,7 @@ class DungeonBackground:
             row += 1
 
         shade = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        shade.fill((3, 6, 9, 86))
+        shade.fill((2, 4, 7, 108))
         surface.blit(shade, (0, 0))
 
     def _draw_ceiling(
