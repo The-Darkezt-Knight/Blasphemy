@@ -2,16 +2,15 @@
 
 from dataclasses import dataclass
 import math
-from pathlib import Path
 
 import pygame
 
+from dungeon_world import DungeonTileset
 from settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 
 LEVEL_THREE_WIDTH = 9000
 OSSUARY_FLOOR_Y = 670
-PIXEL_SCALE = 3
 CHECKPOINT_GLOW_DURATION = 0.65
 
 
@@ -68,23 +67,9 @@ PLATFORM_LAYOUT = (
     PlatformSpec(8540, 440, 288),
 )
 
-DECORATION_LAYOUT = (
-    DecorationSpec("alcove", 320),
-    DecorationSpec("skulls", 850, foreground=True),
-    DecorationSpec("pillar", 1350, 620),
-    DecorationSpec("alcove", 1860, 620, flip=True),
-    DecorationSpec("skulls", 2820, foreground=True, flip=True),
-    DecorationSpec("pillar", 3120),
-    DecorationSpec("alcove", 3650, 590),
-    DecorationSpec("skulls", 4050, 590, foreground=True),
-    DecorationSpec("pillar", 4530),
-    DecorationSpec("alcove", 5050, flip=True),
-    DecorationSpec("skulls", 6040, 610, foreground=True),
-    DecorationSpec("pillar", 6500),
-    DecorationSpec("alcove", 7040),
-    DecorationSpec("skulls", 7650, 600, foreground=True, flip=True),
-    DecorationSpec("pillar", 8380),
-)
+# Furniture will return in the next asset pass. Keeping this empty prevents the
+# old ossuary furniture from clashing with the new shared world art.
+DECORATION_LAYOUT: tuple[DecorationSpec, ...] = ()
 
 
 class LevelThree:
@@ -118,34 +103,12 @@ class LevelThree:
         self.checkpoint_glow_index: int | None = None
         self.checkpoint_glow_remaining = 0.0
 
-        root = Path("animations") / "level 3 assets"
-        self.wall_tile = self._load_scaled(root / "lvl3_stone_wall.png")
-        self.wall_hole_tile = self._load_scaled(
-            root / "lvl3_stone_wall_hole.png"
-        )
-        self.decorations = {
-            "pillar": self._load_scaled(root / "lvl3_pillar_bone.png"),
-            "skulls": self._load_scaled(root / "lvl3_skull_pile.png"),
-            "alcove": self._load_scaled(root / "lvl3_alcove.png"),
-        }
-
-        raw_wall = pygame.image.load(root / "lvl3_stone_wall.png").convert_alpha()
-        platform_source = raw_wall.subsurface((0, 0, 64, 16)).copy()
-        self.platform_tile = pygame.transform.scale(
-            platform_source,
-            (
-                platform_source.get_width() * PIXEL_SCALE,
-                platform_source.get_height() * PIXEL_SCALE,
-            ),
-        )
-
-        self.entrance_image = self.decorations["alcove"].copy()
-        self.entrance_image.fill(
-            (86, 104, 112, 255), special_flags=pygame.BLEND_RGBA_MULT
-        )
-        self.exit_image = self.decorations["alcove"].copy()
+        self.world_art = DungeonTileset(seed=3303)
+        self.decorations: dict[str, pygame.Surface] = {}
+        self.entrance_image = self.world_art.entrance.copy()
+        self.exit_image = self.world_art.exit.copy()
         self.exit_image.fill(
-            (132, 105, 78, 255), special_flags=pygame.BLEND_RGBA_MULT
+            (222, 182, 150, 255), special_flags=pygame.BLEND_RGBA_MULT
         )
         self.entrance_image_rect = self.entrance_image.get_rect(
             midbottom=(76, OSSUARY_FLOOR_Y + 5)
@@ -155,7 +118,7 @@ class LevelThree:
             midbottom=(self.exit_rect.centerx, OSSUARY_FLOOR_Y + 5)
         )
 
-        checkpoint = self.decorations["skulls"]
+        checkpoint = self.world_art.checkpoint
         self.checkpoint_inactive = checkpoint.copy()
         self.checkpoint_inactive.fill(
             (83, 73, 78, 185), special_flags=pygame.BLEND_RGBA_MULT
@@ -163,14 +126,6 @@ class LevelThree:
         self.checkpoint_active = checkpoint.copy()
         self.checkpoint_active.fill(
             (124, 148, 166, 255), special_flags=pygame.BLEND_RGBA_MULT
-        )
-
-    @staticmethod
-    def _load_scaled(path: Path) -> pygame.Surface:
-        image = pygame.image.load(path).convert_alpha()
-        return pygame.transform.scale(
-            image,
-            (image.get_width() * PIXEL_SCALE, image.get_height() * PIXEL_SCALE),
         )
 
     @property
@@ -241,24 +196,8 @@ class LevelThree:
         camera_y: int,
         segment_index: int,
     ) -> None:
-        screen_rect = rect.move(-camera_x, -camera_y)
-        previous_clip = surface.get_clip()
-        surface.set_clip(screen_rect.clip(surface.get_rect()))
-        row = 0
-        for y in range(screen_rect.top, screen_rect.bottom, self.wall_tile.get_height()):
-            column = 0
-            for x in range(screen_rect.left, screen_rect.right, self.wall_tile.get_width()):
-                use_hole = row > 0 and (segment_index * 3 + row + column * 2) % 7 == 3
-                surface.blit(self.wall_hole_tile if use_hole else self.wall_tile, (x, y))
-                column += 1
-            row += 1
-        surface.set_clip(previous_clip)
-        pygame.draw.line(
-            surface,
-            (137, 125, 113),
-            screen_rect.topleft,
-            screen_rect.topright,
-            width=3,
+        self.world_art.draw_ground(
+            surface, rect, camera_x, camera_y, segment_index
         )
 
     def _draw_platform(
@@ -268,21 +207,7 @@ class LevelThree:
         camera_x: int,
         camera_y: int,
     ) -> None:
-        screen_rect = platform.move(-camera_x, -camera_y)
-        previous_clip = surface.get_clip()
-        surface.set_clip(screen_rect.inflate(0, 28).clip(surface.get_rect()))
-        x = screen_rect.left
-        while x < screen_rect.right:
-            surface.blit(self.platform_tile, (x, screen_rect.top - 8))
-            x += self.platform_tile.get_width()
-        surface.set_clip(previous_clip)
-        pygame.draw.line(
-            surface,
-            (151, 138, 122),
-            screen_rect.topleft,
-            screen_rect.topright,
-            width=2,
-        )
+        self.world_art.draw_platform(surface, platform, camera_x, camera_y)
 
     def _draw_decorations(
         self,
