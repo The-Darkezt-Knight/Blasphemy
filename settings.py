@@ -1,6 +1,6 @@
 """Shared configuration for the movement and animation prototype."""
 
-TITLE = "Blasphemy - Ruined Village"
+TITLE = "Blasphemy - The Py-rates of the Carribean"
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 720
 FULLSCREEN = True
@@ -80,7 +80,7 @@ DUMMY_SPRITE_FOOT_OFFSET = round(4 * DUMMY_SPRITE_SIZE / 32)
 DUMMY_SPAWN_OFFSET = 90
 
 # Health and falling
-MAX_HEALTH = 100
+MAX_HEALTH = 150
 PIT_DAMAGE = 30
 FALL_DAMAGE_TIERS = ((240, 5), (400, 10), (600, 20))
 PLAYER_INVULNERABILITY_DURATION = 0.75
