@@ -18,14 +18,30 @@ WALL_STEP = (
     WALL_CELL[1] - WALL_OVERLAP,
 )
 DUST_COUNT = 26
+STRUCTURE_TINT = (170, 180, 185, 255)
 
 
 def _asset_path(number: int) -> Path:
     return ASSET_ROOT / f"level_3_assets-Photoroom_{number:02d}.png"
 
 
+def _solidify(image: pygame.Surface) -> pygame.Surface:
+    """Flatten visible pixels onto dungeon shadow while preserving cutouts."""
+    mask = pygame.mask.from_surface(image, threshold=8)
+    solid = pygame.Surface(image.get_size(), pygame.SRCALPHA)
+    solid.fill((14, 20, 24, 255))
+    solid.blit(image, (0, 0))
+    alpha_mask = mask.to_surface(
+        setcolor=(255, 255, 255, 255),
+        unsetcolor=(255, 255, 255, 0),
+    )
+    solid.blit(alpha_mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    return solid
+
+
 def _load(number: int) -> pygame.Surface:
-    return pygame.image.load(_asset_path(number)).convert_alpha()
+    image = pygame.image.load(_asset_path(number)).convert_alpha()
+    return _solidify(image)
 
 
 def _fit(image: pygame.Surface, size: tuple[int, int]) -> pygame.Surface:
@@ -142,7 +158,7 @@ class DungeonBackground:
             row += 1
 
         shade = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        shade.fill((3, 6, 9, 62))
+        shade.fill((3, 6, 9, 86))
         surface.blit(shade, (0, 0))
 
     def _draw_ceiling(
@@ -187,6 +203,10 @@ class DungeonTileset:
         self.exit = _load(24)
         self.checkpoint = _load(50)
         self.spike = pygame.transform.flip(_load(35), False, True)
+
+        for image in self.wall_tiles + self.ground_tiles + self.platform_tiles:
+            image.fill(STRUCTURE_TINT, special_flags=pygame.BLEND_RGBA_MULT)
+        self.spike.fill(STRUCTURE_TINT, special_flags=pygame.BLEND_RGBA_MULT)
 
     def draw_ground(
         self,
