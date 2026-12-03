@@ -25,6 +25,13 @@ BACKGROUND_WALL_STEP = (
 )
 DUST_COUNT = 26
 STRUCTURE_TINT = (154, 164, 169, 255)
+PLATFORM_WIDTHS = {
+    144: 64,
+    192: 64,
+    240: 112,
+    288: 160,
+}
+PLATFORM_CLEARANCE = 18
 
 
 def _asset_path(number: int) -> Path:
@@ -68,6 +75,35 @@ def _fit_background_tile(image: pygame.Surface) -> pygame.Surface:
         )
     ).copy()
     return _fit(source, BACKGROUND_WALL_CELL)
+
+
+def platform_art_height(width: int) -> int:
+    """Return the displayed height for a resized floating platform."""
+    if width <= 64:
+        return 58
+    return max(24, round(width * 0.26))
+
+
+def make_floating_platform(
+    x: int,
+    y: int,
+    original_width: int,
+    collision_height: int,
+    ground_segments: list[pygame.Rect],
+) -> pygame.Rect:
+    """Resize around the old center and keep the artwork clear of ground."""
+    width = PLATFORM_WIDTHS.get(original_width, original_width)
+    left = x + (original_width - width) // 2
+    art_height = platform_art_height(width)
+    overlapping_ground = [
+        ground.top
+        for ground in ground_segments
+        if left < ground.right and left + width > ground.left
+    ]
+    if overlapping_ground:
+        highest_ground = min(overlapping_ground)
+        y = min(y, highest_ground - art_height - PLATFORM_CLEARANCE)
+    return pygame.Rect(left, y, width, collision_height)
 
 
 class DungeonBackground:
@@ -269,13 +305,14 @@ class DungeonTileset:
         camera_x: int,
         camera_y: int,
     ) -> None:
-        if platform.width <= 160:
+        if platform.width <= 64:
             source = self.platform_tiles[(platform.x // 144) % 3]
-        elif platform.width <= 210:
-            source = self.platform_tiles[2]
         else:
             source = self.platform_tiles[3 + (platform.x // 240) % 2]
-        image = pygame.transform.scale(source, (platform.width, source.get_height()))
+        image = pygame.transform.scale(
+            source,
+            (platform.width, platform_art_height(platform.width)),
+        )
         surface.blit(image, (platform.x - camera_x, platform.y - camera_y))
 
     def draw_spikes(
