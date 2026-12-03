@@ -340,12 +340,12 @@ def create_level_five_enemies() -> list[Enemy]:
         LevelFiveGoblin((7020, 610 - GOBLIN_HEIGHT), (6780, 7270)),
         Cultist((7180, 610 - CULTIST_HEIGHT), (6940, 7270)),
         LevelFourFlyingEye((6940, 340), (6500, 7300)),
-        # Segment 8: (7490, 670, 820)
-        Slime((7630, 670 - SLIME_HEIGHT), (7520, 7940), "Blue"),
-        LevelFourMushroom((7840, 670 - MUSHROOM_HEIGHT), (7560, 8220)),
-        LevelFiveSkeleton((8060, 670 - SKELETON_HEIGHT), (7640, 8270)),
+        # Wide final arena: (7490, 600, 1910)
+        Slime((7630, 600 - SLIME_HEIGHT), (7520, 7940), "Blue"),
+        LevelFourMushroom((7840, 600 - MUSHROOM_HEIGHT), (7560, 8220)),
+        LevelFiveSkeleton((8060, 600 - SKELETON_HEIGHT), (7640, 8270)),
         LevelFourFlyingEye((7900, 360), (7480, 8300)),
-        # Segment 9: (8490, 600, 910) — exit at 9160
+        # Exit-side defenders — exit at 9160
         Slime((8600, 600 - SLIME_HEIGHT), (8520, 8960), "Red"),
         LevelFiveGoblin((8760, 600 - GOBLIN_HEIGHT), (8540, 9060)),
         LevelFourMushroom((8880, 600 - MUSHROOM_HEIGHT), (8560, 9100)),

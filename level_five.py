@@ -61,8 +61,8 @@ GROUND_LAYOUT = (
     (4440, 580, 720),
     (5340, 670, 980),
     (6500, 610, 810),
-    (7490, 670, 820),
-    (8490, 600, 910),
+    # Wide, level final arena spanning the former last two segments.
+    (7490, 600, 1910),
 )
 
 PLATFORM_LAYOUT = (
@@ -111,8 +111,8 @@ DECORATION_LAYOUT = (
     DecorationSpec("rubble", 6220),
     DecorationSpec("pier", 6610, 610),
     DecorationSpec("pillar", 7110, 610),
-    DecorationSpec("pillar", 7640),
-    DecorationSpec("broken_step", 8080, flip=True),
+    DecorationSpec("pillar", 7640, 600),
+    DecorationSpec("broken_step", 8080, 600, flip=True),
     DecorationSpec("gateway", 8605, 600),
     DecorationSpec("pillar", 9025, 600),
 )

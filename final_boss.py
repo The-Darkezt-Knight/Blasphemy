@@ -10,6 +10,7 @@ import pygame
 
 from settings import (
     FINAL_BOSS_BACKGROUND_X,
+    FINAL_BOSS_ARENA_LEFT,
     FINAL_BOSS_DEATH_DURATION,
     FINAL_BOSS_EMERGENCE_DAMAGE,
     FINAL_BOSS_GROUND_Y,
@@ -28,7 +29,7 @@ ATTACK_SHEET = ASSET_ROOT / "attack" / "final_boss_attack.png"
 APPEARANCE_ROOT = ASSET_ROOT / "appearance"
 ATTACK_COLUMNS = 8
 ATTACK_ROWS = 4
-ARENA_MIN_X = 8540
+ARENA_MIN_X = FINAL_BOSS_ARENA_LEFT + 60
 ARENA_MAX_X = 9280
 
 
@@ -524,8 +525,6 @@ class FinalBoss:
                 self.background_rows[0]
             )
             image = self.background_rows[0][index]
-        image = image.copy()
-        image.set_alpha(188)
         rect = image.get_rect(
             midbottom=(
                 FINAL_BOSS_BACKGROUND_X - camera_x,
