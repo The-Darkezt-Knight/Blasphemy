@@ -18,7 +18,7 @@ WALL_STEP = (
     WALL_CELL[1] - WALL_OVERLAP,
 )
 BACKGROUND_WALL_CELL = (122, 130)
-BACKGROUND_WALL_OVERLAP = 3
+BACKGROUND_WALL_OVERLAP = 10
 BACKGROUND_WALL_STEP = (
     BACKGROUND_WALL_CELL[0] - BACKGROUND_WALL_OVERLAP,
     BACKGROUND_WALL_CELL[1] - BACKGROUND_WALL_OVERLAP,
@@ -56,6 +56,20 @@ def _fit(image: pygame.Surface, size: tuple[int, int]) -> pygame.Surface:
     return pygame.transform.scale(image, size)
 
 
+def _fit_background_tile(image: pygame.Surface) -> pygame.Surface:
+    """Remove the generated sheet's dark outer frame before tiling."""
+    inset = 5
+    source = image.subsurface(
+        pygame.Rect(
+            inset,
+            inset,
+            image.get_width() - inset * 2,
+            image.get_height() - inset * 2,
+        )
+    ).copy()
+    return _fit(source, BACKGROUND_WALL_CELL)
+
+
 class DungeonBackground:
     """Full masonry backdrop with deliberate openings onto the ossuary art."""
 
@@ -71,11 +85,11 @@ class DungeonBackground:
         )
 
         self.wall_tiles = [
-            _fit(_load(number), BACKGROUND_WALL_CELL)
+            _fit_background_tile(_load(number))
             for number in (6, 7, 14, 15, 16)
         ]
         self.opening_tiles = [
-            _fit(_load(number), BACKGROUND_WALL_CELL)
+            _fit_background_tile(_load(number))
             for number in (22, 24, 25)
         ]
         self.ceiling_tiles = [_load(number) for number in (30, 31, 32, 33)]
