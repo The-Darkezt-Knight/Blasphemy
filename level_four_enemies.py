@@ -79,6 +79,7 @@ class AnimatedEnemyProjectile:
         damage: int,
         hitbox_size: tuple[int, int],
         gravity: float = 0.0,
+        velocity_override: pygame.Vector2 | None = None,
     ) -> None:
         key = (sprite_path.as_posix(), frame_size, target_size)
         if key not in AnimatedEnemyProjectile._frame_cache:
@@ -95,12 +96,15 @@ class AnimatedEnemyProjectile:
         self.frames = AnimatedEnemyProjectile._frame_cache[key]
         self.loop_count = max(1, min(loop_count, len(self.frames) - 1))
 
-        direction = target - origin
-        if direction.length_squared() == 0:
-            direction.x = 1
-        direction = direction.normalize()
+        if velocity_override is not None:
+            self.velocity = velocity_override.copy()
+        else:
+            direction = target - origin
+            if direction.length_squared() == 0:
+                direction.x = 1
+            direction = direction.normalize()
+            self.velocity = direction * speed
         self.position = origin.copy()
-        self.velocity = direction * speed
         self.gravity = gravity
         self.damage = damage
         self.rect = pygame.Rect(0, 0, *hitbox_size)
@@ -194,7 +198,7 @@ class LevelFourGoblin(Goblin):
     def _reset_behavior(self) -> None:
         super()._reset_behavior()
         self.special_cooldown = 1.0
-        self.damage = GOBLIN_DAMAGE
+        self.damage = self.scaled_damage(GOBLIN_DAMAGE)
 
     def update(
         self,
@@ -217,7 +221,7 @@ class LevelFourGoblin(Goblin):
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = GOBLIN_DAMAGE
+                self.damage = self.scaled_damage(GOBLIN_DAMAGE)
                 self.special_cooldown = GOBLIN_SPECIAL_COOLDOWN
                 self._attack_hit_connected = False
                 self.animator.play("idle", restart=True)
@@ -233,7 +237,7 @@ class LevelFourGoblin(Goblin):
             ):
                 self.facing = 1 if delta_x >= 0 else -1
                 self.velocity.x = 0.0
-                self.damage = GOBLIN_SPECIAL_DAMAGE
+                self.damage = self.scaled_damage(GOBLIN_SPECIAL_DAMAGE)
                 self.state = "special"
                 self._attack_hit_connected = False
                 self.animator.play("special", restart=True)
@@ -329,13 +333,13 @@ class LevelFourMushroom(LevelThreeMushroom):
                     origin=origin,
                     target=pygame.Vector2(player_rect.center),
                     speed=MUSHROOM_PROJECTILE_SPEED,
-                    damage=MUSHROOM_PROJECTILE_DAMAGE,
+                    damage=self.scaled_damage(MUSHROOM_PROJECTILE_DAMAGE),
                     hitbox_size=(22, 22),
                 )
                 self.projectile_fired = True
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = MUSHROOM_DAMAGE
+                self.damage = self.scaled_damage(MUSHROOM_DAMAGE)
                 self.ranged_cooldown = MUSHROOM_RANGED_COOLDOWN
                 self.animator.play("idle", restart=True)
             return
@@ -468,13 +472,13 @@ class LevelFourFlyingEye(LevelThreeFlyingEye):
                     origin=origin,
                     target=pygame.Vector2(player_rect.center),
                     speed=FLYING_EYE_PROJECTILE_SPEED,
-                    damage=FLYING_EYE_PROJECTILE_DAMAGE,
+                    damage=self.scaled_damage(FLYING_EYE_PROJECTILE_DAMAGE),
                     hitbox_size=(20, 20),
                 )
                 self.projectile_fired = True
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = FLYING_EYE_DAMAGE
+                self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
                 self.ranged_cooldown = FLYING_EYE_RANGED_COOLDOWN
                 self.animator.play("flight", restart=True)
             return
@@ -575,10 +579,10 @@ class LevelFourSkeleton(Enemy):
 
     def _reset_behavior(self) -> None:
         self.attack_cooldown = 0.0
-        self.ranged_cooldown = 1.5
+        self.ranged_cooldown = 0.45
         self.shield_cooldown = 2.0
         self.shield_remaining = 0.0
-        self.damage = SKELETON_DAMAGE
+        self.damage = self.scaled_damage(SKELETON_DAMAGE)
         self._attack_hit_connected = False
         self.projectile = None
         self.projectile_fired = False
@@ -661,7 +665,7 @@ class LevelFourSkeleton(Enemy):
                     origin=origin,
                     target=pygame.Vector2(player_rect.center),
                     speed=SKELETON_PROJECTILE_SPEED,
-                    damage=SKELETON_PROJECTILE_DAMAGE,
+                    damage=self.scaled_damage(SKELETON_PROJECTILE_DAMAGE),
                     hitbox_size=(28, 28),
                 )
                 self.projectile_fired = True
@@ -743,7 +747,7 @@ class LevelFourSkeleton(Enemy):
             hits.append(
                 (
                     pygame.Rect(left, self.rect.bottom - height - 4, width, height),
-                    SKELETON_DAMAGE,
+                    self.scaled_damage(SKELETON_DAMAGE),
                     "body",
                 )
             )

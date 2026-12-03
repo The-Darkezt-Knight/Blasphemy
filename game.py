@@ -20,6 +20,7 @@ from enemy import create_level_one_enemies
 from giant_frog_boss import GiantFrog
 from level import Level
 from level_five import LevelFive
+from level_five_enemies import create_level_five_enemies
 from level_four import LevelFour
 from level_four_enemies import create_level_four_enemies
 from level_three import LevelThree
@@ -67,6 +68,9 @@ class Game:
         self.damage_font = pygame.font.Font(None, 36)
         self.large_font = pygame.font.Font(None, 64)
         self.menu_title_font = pygame.font.SysFont("georgia", 96, bold=True)
+        self.credits_title_font = pygame.font.SysFont("georgia", 64, bold=True)
+        self.credits_name_font = pygame.font.SysFont("georgia", 40, bold=True)
+        self.credits_header_font = pygame.font.SysFont("georgia", 22, bold=True)
         self.menu_button_font = pygame.font.Font(None, 42)
         self.modal_button_font = pygame.font.Font(None, 32)
         self.running = True
@@ -80,6 +84,9 @@ class Game:
         self.exit_prompt_remaining = 0.0
         self.death_modal_timeout = death_modal_timeout
         self.death_modal_remaining = death_modal_timeout
+        self.credits_elapsed = 0.0
+        self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
+        self.credits_finished = False
 
         self.level_buttons: dict[int, pygame.Rect] = {}
         for level_number, center_y in enumerate((270, 335, 400, 465, 530), start=1):
@@ -118,6 +125,11 @@ class Game:
                 SCREEN_WIDTH // 2,
                 self.pause_modal_rect.top + 112 + index * 58,
             )
+        self.credits_menu_button = pygame.Rect(0, 0, 320, 50)
+        self.credits_menu_button.center = (
+            SCREEN_WIDTH // 2,
+            SCREEN_HEIGHT // 2 + 120,
+        )
         self.menu_background = self._create_menu_background()
 
         self.background: (
@@ -144,6 +156,9 @@ class Game:
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
         self.death_modal_remaining = self.death_modal_timeout
+        self.credits_elapsed = 0.0
+        self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
+        self.credits_finished = False
 
         if self.selected_level == 1:
             self.background = RuinedVillageBackground()
@@ -173,7 +188,7 @@ class Game:
             self.background = CatacombBackground()
             self.level = LevelFive()
             self.dummy = None
-            self.enemies = []
+            self.enemies = create_level_five_enemies()
             self.boss = None
 
         self.player = Player(tuple(map(round, self.level.spawn_point)))
@@ -229,8 +244,12 @@ class Game:
                         self._pause_game()
                     elif self.state == "paused":
                         self._resume_game()
+                    elif self.state == "ending_credits":
+                        self._return_to_menu()
                     else:
                         self.running = False
+                elif event.key == pygame.K_RETURN and self.state == "ending_credits":
+                    self._return_to_menu()
                 elif event.key == pygame.K_F11:
                     self.fullscreen = not self.fullscreen
                     self.screen = self._create_display()
@@ -278,6 +297,11 @@ class Game:
                         self._return_to_menu()
                     elif self.pause_exit_button.collidepoint(event.pos):
                         self.running = False
+                elif self.state == "ending_credits":
+                    if self.credits_finished and self.credits_menu_button.collidepoint(
+                        event.pos
+                    ):
+                        self._return_to_menu()
                 elif (
                     self.state == "playing"
                     and not (
@@ -307,6 +331,17 @@ class Game:
     def _resume_game(self) -> None:
         self.state = "playing"
 
+    def _start_ending_cutscene(self) -> None:
+        if self.player is not None:
+            self.player.clear_requests()
+        if self.audio is not None:
+            self.audio.stop_sword_slash()
+        self.level_complete = False
+        self.credits_elapsed = 0.0
+        self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
+        self.credits_finished = False
+        self.state = "ending_credits"
+
     def _return_to_menu(self) -> None:
         if self.audio is not None:
             self.audio.stop_sword_slash()
@@ -315,6 +350,9 @@ class Game:
         self.damage_numbers.clear()
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
+        self.credits_elapsed = 0.0
+        self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
+        self.credits_finished = False
         self.state = "menu"
 
     def _draw_loading_screen(self) -> None:
@@ -330,6 +368,23 @@ class Game:
 
     def _update(self, dt: float) -> None:
         if self.state in {"menu", "paused"}:
+            return
+        if self.state == "ending_credits":
+            self.credits_elapsed += dt
+            if self.background is not None:
+                self.background.update(dt)
+            keys = pygame.key.get_pressed()
+            scroll_speed = (
+                150.0 if (keys[pygame.K_SPACE] or keys[pygame.K_DOWN]) else 56.0
+            )
+            closing_offset = 834.0
+            stop_scroll_y = float(SCREEN_HEIGHT // 2 - 45) - closing_offset
+            if self.credits_scroll_y > stop_scroll_y:
+                self.credits_scroll_y = max(
+                    stop_scroll_y, self.credits_scroll_y - scroll_speed * dt
+                )
+            if self.credits_scroll_y <= stop_scroll_y:
+                self.credits_finished = True
             return
         if self.state == "game_over":
             self.death_modal_remaining = max(0.0, self.death_modal_remaining - dt)
@@ -461,6 +516,9 @@ class Game:
 
             if self.level.reached_exit(self.player.rect):
                 if self.boss is None or self.boss.defeated:
+                    if self.selected_level == 5:
+                        self._start_ending_cutscene()
+                        return
                     self.level_complete = True
                 else:
                     self.exit_prompt_remaining = 1.6
@@ -566,6 +624,10 @@ class Game:
     def _draw(self) -> None:
         if self.state == "menu":
             self._draw_menu()
+            pygame.display.flip()
+            return
+        if self.state == "ending_credits":
+            self._draw_ending_credits()
             pygame.display.flip()
             return
 
@@ -924,6 +986,110 @@ class Game:
         subtitle = self.font.render(subtitle_text, True, TEXT_COLOR)
         self.screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 310)))
         self.screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 370)))
+
+    def _draw_ending_credits(self) -> None:
+        self.screen.blit(self.menu_background, (0, 0))
+        if self.background is not None:
+            backdrop = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+            backdrop.fill((8, 5, 8, 125))
+            self.screen.blit(backdrop, (0, 0))
+
+        entries: list[tuple[str, str | int]] = [
+            ("title", "BLASPHEMY"),
+            ("subtitle", "The Crimson Catacombs Conquered"),
+            ("spacer", 56),
+            ("header", "CREATED BY"),
+            ("spacer", 22),
+            ("name", "Jose Raphael Pido"),
+            ("name", "Bianca Pinonggan"),
+            ("name", "Leizl Fuentebella"),
+            ("name", "Joseph Dela Rama"),
+            ("spacer", 320),
+            ("closing", "Thank you for playing."),
+        ]
+
+        y = self.credits_scroll_y
+        fade_band_top = 80
+        fade_band_bottom = SCREEN_HEIGHT - 80
+        for kind, value in entries:
+            if kind == "spacer":
+                y += int(value)
+                continue
+            text = str(value)
+            if kind == "title":
+                font = self.credits_title_font
+                color = (229, 218, 200)
+                step = 66
+            elif kind == "subtitle":
+                font = self.font
+                color = (186, 134, 114)
+                step = 36
+            elif kind == "header":
+                font = self.credits_header_font
+                color = (196, 152, 108)
+                step = 38
+            elif kind == "name":
+                font = self.credits_name_font
+                color = (242, 236, 226)
+                step = 74
+            else:
+                font = self.credits_name_font
+                color = (224, 198, 152)
+                step = 56
+
+            if -70 <= y <= SCREEN_HEIGHT + 40:
+                alpha = 255
+                if y < fade_band_top + 60:
+                    alpha = round(
+                        255 * max(0.0, min(1.0, (y - fade_band_top + 20) / 80.0))
+                    )
+                elif y > fade_band_bottom - 60:
+                    alpha = round(
+                        255 * max(0.0, min(1.0, (fade_band_bottom + 20 - y) / 80.0))
+                    )
+                if alpha > 4:
+                    shadow = font.render(text, True, (4, 4, 6))
+                    rendered = font.render(text, True, color)
+                    shadow.set_alpha(alpha)
+                    rendered.set_alpha(alpha)
+                    rect = rendered.get_rect(center=(SCREEN_WIDTH // 2, round(y)))
+                    self.screen.blit(shadow, rect.move(3, 4))
+                    self.screen.blit(rendered, rect)
+                    if kind == "header":
+                        line_surf = pygame.Surface((220, 2), pygame.SRCALPHA)
+                        line_surf.fill((166, 126, 92, alpha))
+                        self.screen.blit(
+                            line_surf,
+                            (SCREEN_WIDTH // 2 - 110, rect.bottom + 8),
+                        )
+            y += step
+
+        # Cinematic letterbox framing
+        pygame.draw.rect(self.screen, (4, 4, 6), (0, 0, SCREEN_WIDTH, 56))
+        pygame.draw.rect(
+            self.screen, (4, 4, 6), (0, SCREEN_HEIGHT - 56, SCREEN_WIDTH, 56)
+        )
+
+        if self.credits_finished:
+            self._draw_button(
+                self.credits_menu_button,
+                "RETURN TO MAIN MENU",
+                self.modal_button_font,
+            )
+        else:
+            hint = self.font.render(
+                "Hold SPACE to speed up  |  ESC to skip",
+                True,
+                (138, 128, 126),
+            )
+            self.screen.blit(
+                hint, hint.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 28))
+            )
+
+        if self.credits_elapsed < 1.0:
+            fade = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+            fade.fill((4, 4, 6, round(255 * (1.0 - self.credits_elapsed))))
+            self.screen.blit(fade, (0, 0))
 
 
 

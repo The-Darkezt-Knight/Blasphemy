@@ -167,7 +167,9 @@ class Enemy:
         self.sprite_ground_sink = sprite_ground_sink
         self.max_health = max_health
         self.health = max_health
+        self.base_damage = damage
         self.damage = damage
+        self.damage_multiplier = 1.0
         self.animator = animator
         self.facing = -1
         self.grounded = False
@@ -204,6 +206,7 @@ class Enemy:
         self.position.update(self.rect.topleft)
         self.velocity.update(0.0, 0.0)
         self.health = self.max_health
+        self.damage = self.scaled_damage(self.base_damage)
         self.facing = -1
         self.grounded = False
         self.active = True
@@ -213,6 +216,13 @@ class Enemy:
         self.respawn_elapsed = 0.0
         self.animator.play("idle", restart=True)
         self._reset_behavior()
+
+    def scaled_damage(self, base_amount: int) -> int:
+        return max(1, round(base_amount * self.damage_multiplier))
+
+    def apply_damage_multiplier(self, multiplier: float) -> None:
+        self.damage_multiplier = multiplier
+        self.damage = self.scaled_damage(self.base_damage)
 
     def _reset_behavior(self) -> None:
         pass

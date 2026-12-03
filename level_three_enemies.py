@@ -240,7 +240,7 @@ class LevelThreeMushroom(Enemy):
     def _reset_behavior(self) -> None:
         self.melee_cooldown = 0.0
         self.special_cooldown = 0.6
-        self.damage = MUSHROOM_DAMAGE
+        self.damage = self.scaled_damage(MUSHROOM_DAMAGE)
         self._attack_hit_connected = False
 
     def consume_active_attack(self) -> None:
@@ -264,7 +264,7 @@ class LevelThreeMushroom(Enemy):
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = MUSHROOM_DAMAGE
+                self.damage = self.scaled_damage(MUSHROOM_DAMAGE)
                 self.animator.play("idle", restart=True)
             return
 
@@ -287,7 +287,7 @@ class LevelThreeMushroom(Enemy):
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = MUSHROOM_DAMAGE
+                self.damage = self.scaled_damage(MUSHROOM_DAMAGE)
                 self.special_cooldown = MUSHROOM_SPECIAL_COOLDOWN
                 self._attack_hit_connected = False
                 self.animator.play("idle", restart=True)
@@ -299,7 +299,7 @@ class LevelThreeMushroom(Enemy):
             self.facing = 1 if delta_x >= 0 else -1
             if abs(delta_x) <= MUSHROOM_MELEE_RANGE and self.melee_cooldown <= 0.0:
                 self.velocity.x = 0.0
-                self.damage = MUSHROOM_DAMAGE
+                self.damage = self.scaled_damage(MUSHROOM_DAMAGE)
                 self.state = "melee"
                 self._attack_hit_connected = False
                 self.animator.play("attack", restart=True)
@@ -308,7 +308,7 @@ class LevelThreeMushroom(Enemy):
                 and self.special_cooldown <= 0.0
             ):
                 self.velocity.x = 0.0
-                self.damage = MUSHROOM_SPECIAL_DAMAGE
+                self.damage = self.scaled_damage(MUSHROOM_SPECIAL_DAMAGE)
                 self.state = "special"
                 self._attack_hit_connected = False
                 self.animator.play("special", restart=True)
@@ -390,7 +390,7 @@ class LevelThreeFlyingEye(Enemy):
         self.special_cooldown = 0.9
         self.special_direction = pygame.Vector2(-1, 0)
         self.elapsed = 0.0
-        self.damage = FLYING_EYE_DAMAGE
+        self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
         self._attack_hit_connected = False
 
     def consume_active_attack(self) -> None:
@@ -432,7 +432,7 @@ class LevelThreeFlyingEye(Enemy):
             self._move_floating(collision_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = FLYING_EYE_DAMAGE
+                self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
                 self.animator.play("flight", restart=True)
             return
 
@@ -462,7 +462,7 @@ class LevelThreeFlyingEye(Enemy):
             self._move_floating(collision_rects, dt)
             if self.animator.update(dt):
                 self.state = "idle"
-                self.damage = FLYING_EYE_DAMAGE
+                self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
                 self.special_cooldown = FLYING_EYE_SPECIAL_COOLDOWN
                 self._attack_hit_connected = False
                 self.animator.play("flight", restart=True)
@@ -474,14 +474,14 @@ class LevelThreeFlyingEye(Enemy):
         if distance <= FLYING_EYE_DETECTION_RANGE:
             if distance <= FLYING_EYE_MELEE_RANGE and self.melee_cooldown <= 0.0:
                 self.velocity.update(0.0, 0.0)
-                self.damage = FLYING_EYE_DAMAGE
+                self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
                 self.state = "melee"
                 self._attack_hit_connected = False
                 self.animator.play("attack", restart=True)
                 return
             if distance <= FLYING_EYE_SPECIAL_RANGE and self.special_cooldown <= 0.0:
                 self.velocity.update(0.0, 0.0)
-                self.damage = FLYING_EYE_SPECIAL_DAMAGE
+                self.damage = self.scaled_damage(FLYING_EYE_SPECIAL_DAMAGE)
                 self.special_direction = (
                     delta.normalize() if delta.length_squared() else pygame.Vector2(self.facing, 0)
                 )
