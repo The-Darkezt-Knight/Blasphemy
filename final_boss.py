@@ -10,6 +10,7 @@ import pygame
 
 from settings import (
     FINAL_BOSS_BACKGROUND_X,
+    FINAL_BOSS_CONTACT_DAMAGE,
     FINAL_BOSS_ARENA_LEFT,
     FINAL_BOSS_DEATH_DURATION,
     FINAL_BOSS_EMERGENCE_DAMAGE,
@@ -66,10 +67,10 @@ def _load_attack_rows() -> list[list[pygame.Surface]]:
     # prevent tall sprites from the next sequence being captured as airborne
     # blood pools.
     row_bands = (
-        (120, 310),
-        (310, 896),
-        (896, 1344),
-        (1344, 1792),
+        (160, 310),
+        (310, 720),
+        (720, 1100),
+        (1460, 1792),
     )
     rows: list[list[pygame.Surface]] = []
     for top, bottom in row_bands:
@@ -461,6 +462,10 @@ class FinalBoss:
             attacks.append(
                 (self.rect.inflate(50, 12), FINAL_BOSS_HEADBUTT_DAMAGE)
             )
+        if self.phase == "head_active":
+            attacks.append(
+                (self.rect.inflate(12, 4), FINAL_BOSS_CONTACT_DAMAGE)
+            )
         return tuple(attacks)
 
     def check_trigger(self, player_rect: pygame.Rect, camera_y: int) -> bool:
@@ -555,7 +560,7 @@ class FinalBoss:
             self._update_head_active(player_rect, dt)
             self.tentacle_spawn_timer -= dt
             max_tentacles = 2 if self.wave_index >= 3 else 1
-            interval = 1.7 if max_tentacles == 2 else 2.2
+            interval = 1.45 if max_tentacles == 2 else 1.85
             if (
                 self.tentacle_spawn_timer <= 0.0
                 and len(self.tentacles) < max_tentacles
@@ -665,13 +670,13 @@ class FinalBoss:
             self.headbutt_elapsed += dt
             progress = min(1.0, self.headbutt_elapsed / 0.72)
             distance = (
-                math.sin(math.pi * progress) * 76 * self.headbutt_direction
+                math.sin(math.pi * progress) * 100 * self.headbutt_direction
             )
             self.head_x = self.headbutt_start_x + distance
             if progress >= 1.0:
                 self.headbutt_elapsed = 0.0
                 self.head_x = self.headbutt_start_x
-                self.headbutt_cooldown = 1.45
+                self.headbutt_cooldown = 1.10
         else:
             self.headbutt_cooldown -= dt
             if self.headbutt_cooldown <= 0.0:
