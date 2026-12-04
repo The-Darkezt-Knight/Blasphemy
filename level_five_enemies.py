@@ -161,8 +161,9 @@ class LevelFiveGoblin(LevelFourGoblin):
 
     def consume_active_attack_kind(self, kind: str) -> None:
         if kind == "projectile":
-            if self.projectile is not None:
+            if self.projectile is not None and not self.projectile.bursting:
                 self.projectile.trigger_burst()
+                self._pending_sfx.append(("play", "bomb_explode"))
         else:
             super().consume_active_attack()
 
@@ -240,7 +241,11 @@ class LevelFiveSkeleton(LevelFourSkeleton):
                     self.projectile = None
             self.velocity.x = self.facing * 125.0 if self.animator.frame_index == 6 else 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
-            if self.animator.update(dt):
+            finished = self.animator.update(dt)
+            if self.animator.frame_index >= 6 and not self._attack_sfx_played:
+                self._attack_sfx_played = True
+                self._pending_sfx.append(("play", "enemy_sword_slash"))
+            if finished:
                 self.state = "idle"
                 self.damage = self.scaled_damage(SKELETON_DAMAGE)
                 self.special_cooldown = SKELETON_SPECIAL_COOLDOWN
@@ -261,6 +266,7 @@ class LevelFiveSkeleton(LevelFourSkeleton):
                 self.damage = self.scaled_damage(SKELETON_SPECIAL_DAMAGE)
                 self.state = "special"
                 self._attack_hit_connected = False
+                self._attack_sfx_played = False
                 self.animator.play("special", restart=True)
                 return
 

@@ -179,6 +179,12 @@ class Enemy:
         self.last_hit_attack_id: int | None = None
         self.respawn_delay = ENEMY_RESPAWN_DELAY
         self.respawn_elapsed = 0.0
+        self._pending_sfx: list[tuple[str, str]] = []
+
+    def consume_sfx_events(self) -> list[tuple[str, str]]:
+        events = list(self._pending_sfx)
+        self._pending_sfx.clear()
+        return events
 
     def take_damage(self, amount: int, attack_id: int, strike_direction: int) -> bool:
         if not self.active or attack_id == self.last_hit_attack_id:
@@ -214,6 +220,7 @@ class Enemy:
         self.state = "idle"
         self.last_hit_attack_id = None
         self.respawn_elapsed = 0.0
+        self._pending_sfx.clear()
         self.animator.play("idle", restart=True)
         self._reset_behavior()
 
@@ -404,9 +411,11 @@ class Toad(Enemy):
             animator=EnemyAnimator(animations, self.SPECS, "idle"),
         )
         self.attack_cooldown_remaining = 0.0
+        self._attack_sfx_played = False
 
     def _reset_behavior(self) -> None:
         self.attack_cooldown_remaining = 0.0
+        self._attack_sfx_played = False
 
     def update(
         self,
@@ -433,7 +442,14 @@ class Toad(Enemy):
         if self.state == "attack":
             self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
-            if self.animator.update(dt):
+            finished = self.animator.update(dt)
+            if (
+                self.animator.frame_index >= TOAD_ATTACK_ACTIVE_FRAMES[0]
+                and not self._attack_sfx_played
+            ):
+                self._attack_sfx_played = True
+                self._pending_sfx.append(("play", "enemy_sword_slash"))
+            if finished:
                 self.state = "idle"
                 self.attack_cooldown_remaining = TOAD_ATTACK_COOLDOWN
                 self.animator.play("idle", restart=True)
@@ -449,6 +465,7 @@ class Toad(Enemy):
             self.facing = 1 if delta_x >= 0 else -1
             self.velocity.x = 0.0
             self.state = "attack"
+            self._attack_sfx_played = False
             self.animator.play("attack", restart=True)
         else:
             if abs(delta_x) <= TOAD_DETECTION_RANGE and vertical_overlap:

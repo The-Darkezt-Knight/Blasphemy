@@ -42,6 +42,7 @@ from settings import (
     PIT_DEATH_Y,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
+    SFX_PROXIMITY_MARGIN,
     TEXT_COLOR,
     TITLE,
 )
@@ -197,7 +198,7 @@ class Game:
         if self.audio is None:
             self.audio = AudioManager()
         else:
-            self.audio.stop_sword_slash()
+            self.audio.stop_all_sfx()
         self.audio.start_level_music()
 
     def _create_menu_background(self) -> pygame.Surface:
@@ -326,7 +327,7 @@ class Game:
         if self.player is not None:
             self.player.clear_requests()
         if self.audio is not None:
-            self.audio.stop_sword_slash()
+            self.audio.stop_all_sfx()
         self.state = "paused"
 
     def _resume_game(self) -> None:
@@ -336,7 +337,7 @@ class Game:
         if self.player is not None:
             self.player.clear_requests()
         if self.audio is not None:
-            self.audio.stop_sword_slash()
+            self.audio.stop_all_sfx()
         self.level_complete = False
         self.credits_elapsed = 0.0
         self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
@@ -345,7 +346,7 @@ class Game:
 
     def _return_to_menu(self) -> None:
         if self.audio is not None:
-            self.audio.stop_sword_slash()
+            self.audio.stop_all_sfx()
             self.audio.stop_music()
         self.level_complete = False
         self.damage_numbers.clear()
@@ -512,6 +513,7 @@ class Game:
                         self._damage_player_from(boss_hitbox, damage)
                         break
 
+            self._flush_combat_sfx()
             self._resolve_level_hazards()
 
             self.level.update_checkpoint(self.player.rect, dt)
@@ -547,6 +549,36 @@ class Game:
         for enemy in self.enemies:
             enemy.active = False
             enemy.visible = False
+            enemy.consume_sfx_events()
+        if self.audio is not None:
+            self.audio.stop_all_sfx()
+
+    def _is_within_audio_range(self, world_x: int) -> bool:
+        left = self.camera.offset_x - SFX_PROXIMITY_MARGIN
+        right = self.camera.offset_x + SCREEN_WIDTH + SFX_PROXIMITY_MARGIN
+        return left <= world_x <= right
+
+    def _flush_combat_sfx(self) -> None:
+        if self.audio is None:
+            return
+        for enemy in self.enemies:
+            events = enemy.consume_sfx_events()
+            if not events:
+                continue
+            in_range = self._is_within_audio_range(enemy.rect.centerx)
+            owner_id = id(enemy)
+            for action, key in events:
+                if action == "stop":
+                    self.audio.stop_sfx(key, owner_id=owner_id)
+                elif action == "play" and (in_range or key == "bomb_explode"):
+                    self.audio.play_sfx(key, owner_id=owner_id)
+        if self.boss is not None and hasattr(self.boss, "consume_sfx_events"):
+            owner_id = id(self.boss)
+            for action, key in self.boss.consume_sfx_events():
+                if action == "stop":
+                    self.audio.stop_sfx(key, owner_id=owner_id)
+                elif action == "play":
+                    self.audio.play_sfx(key, owner_id=owner_id)
 
     def _resolve_level_hazards(self) -> None:
         hazard_rects = getattr(self.level, "hazard_rects", ())

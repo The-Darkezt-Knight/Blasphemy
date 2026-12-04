@@ -194,6 +194,7 @@ class LevelFourGoblin(Goblin):
         self.attack_cooldown_remaining = 0.0
         self.special_cooldown = 1.0
         self._attack_hit_connected = False
+        self._attack_sfx_played = False
 
     def _reset_behavior(self) -> None:
         super()._reset_behavior()
@@ -219,7 +220,11 @@ class LevelFourGoblin(Goblin):
             else:
                 self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
-            if self.animator.update(dt):
+            finished = self.animator.update(dt)
+            if self.animator.frame_index >= 6 and not self._attack_sfx_played:
+                self._attack_sfx_played = True
+                self._pending_sfx.append(("play", "enemy_sword_slash"))
+            if finished:
                 self.state = "idle"
                 self.damage = self.scaled_damage(GOBLIN_DAMAGE)
                 self.special_cooldown = GOBLIN_SPECIAL_COOLDOWN
@@ -240,6 +245,7 @@ class LevelFourGoblin(Goblin):
                 self.damage = self.scaled_damage(GOBLIN_SPECIAL_DAMAGE)
                 self.state = "special"
                 self._attack_hit_connected = False
+                self._attack_sfx_played = False
                 self.animator.play("special", restart=True)
                 return
 
@@ -378,8 +384,9 @@ class LevelFourMushroom(LevelThreeMushroom):
 
     def consume_active_attack_kind(self, kind: str) -> None:
         if kind == "projectile":
-            if self.projectile is not None:
+            if self.projectile is not None and not self.projectile.bursting:
                 self.projectile.trigger_burst()
+                self._pending_sfx.append(("play", "bomb_explode"))
         else:
             super().consume_active_attack()
 
@@ -514,8 +521,9 @@ class LevelFourFlyingEye(LevelThreeFlyingEye):
 
     def consume_active_attack_kind(self, kind: str) -> None:
         if kind == "projectile":
-            if self.projectile is not None:
+            if self.projectile is not None and not self.projectile.bursting:
                 self.projectile.trigger_burst()
+                self._pending_sfx.append(("play", "bomb_explode"))
         else:
             super().consume_active_attack()
 
@@ -574,6 +582,7 @@ class LevelFourSkeleton(Enemy):
         self.shield_cooldown = 2.0
         self.shield_remaining = 0.0
         self._attack_hit_connected = False
+        self._attack_sfx_played = False
         self.projectile: AnimatedEnemyProjectile | None = None
         self.projectile_fired = False
 
@@ -584,6 +593,7 @@ class LevelFourSkeleton(Enemy):
         self.shield_remaining = 0.0
         self.damage = self.scaled_damage(SKELETON_DAMAGE)
         self._attack_hit_connected = False
+        self._attack_sfx_played = False
         self.projectile = None
         self.projectile_fired = False
 
@@ -642,7 +652,11 @@ class LevelFourSkeleton(Enemy):
         if self.state == "attack":
             self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
-            if self.animator.update(dt):
+            finished = self.animator.update(dt)
+            if self.animator.frame_index >= 6 and not self._attack_sfx_played:
+                self._attack_sfx_played = True
+                self._pending_sfx.append(("play", "enemy_sword_slash"))
+            if finished:
                 self.state = "idle"
                 self.attack_cooldown = SKELETON_ATTACK_COOLDOWN
                 self._attack_hit_connected = False
@@ -686,6 +700,7 @@ class LevelFourSkeleton(Enemy):
             self.velocity.x = 0.0
             self.state = "attack"
             self._attack_hit_connected = False
+            self._attack_sfx_played = False
             self.animator.play("attack", restart=True)
         elif (
             115 <= abs(delta_x) <= SKELETON_RANGED_RANGE

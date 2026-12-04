@@ -113,10 +113,12 @@ class Goblin(Enemy):
         )
         self.attack_cooldown_remaining = 0.0
         self._attack_hit_connected = False
+        self._attack_sfx_played = False
 
     def _reset_behavior(self) -> None:
         self.attack_cooldown_remaining = 0.0
         self._attack_hit_connected = False
+        self._attack_sfx_played = False
 
     def consume_active_attack(self) -> None:
         self._attack_hit_connected = True
@@ -146,7 +148,11 @@ class Goblin(Enemy):
                 self.facing * 120.0 if self.animator.frame_index in (5, 6) else 0.0
             )
             self._move_physics(collision_rects, one_way_rects, dt)
-            if self.animator.update(dt):
+            finished = self.animator.update(dt)
+            if self.animator.frame_index >= 6 and not self._attack_sfx_played:
+                self._attack_sfx_played = True
+                self._pending_sfx.append(("play", "enemy_sword_slash"))
+            if finished:
                 self.state = "idle"
                 self.attack_cooldown_remaining = GOBLIN_ATTACK_COOLDOWN
                 self._attack_hit_connected = False
@@ -164,6 +170,7 @@ class Goblin(Enemy):
             self.velocity.x = 0.0
             self.state = "attack"
             self._attack_hit_connected = False
+            self._attack_sfx_played = False
             self.animator.play("attack", restart=True)
         else:
             if abs(delta_x) <= GOBLIN_DETECTION_RANGE and vertical_overlap:
@@ -311,6 +318,7 @@ class LevelThreeMushroom(Enemy):
                 self.damage = self.scaled_damage(MUSHROOM_SPECIAL_DAMAGE)
                 self.state = "special"
                 self._attack_hit_connected = False
+                self._special_sfx_played = False
                 self.animator.play("special", restart=True)
             else:
                 self.velocity.x = self.facing * MUSHROOM_APPROACH_SPEED
@@ -383,6 +391,7 @@ class LevelThreeFlyingEye(Enemy):
         self.special_direction = pygame.Vector2(-1, 0)
         self.elapsed = 0.0
         self._attack_hit_connected = False
+        self._special_sfx_played = False
 
     def _reset_behavior(self) -> None:
         self.home = self.spawn.copy()
@@ -392,6 +401,13 @@ class LevelThreeFlyingEye(Enemy):
         self.elapsed = 0.0
         self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
         self._attack_hit_connected = False
+        self._special_sfx_played = False
+
+    def _die(self) -> None:
+        if self._special_sfx_played:
+            self._pending_sfx.append(("stop", "bat_spin"))
+            self._special_sfx_played = False
+        super()._die()
 
     def consume_active_attack(self) -> None:
         self._attack_hit_connected = True
@@ -460,7 +476,11 @@ class LevelThreeFlyingEye(Enemy):
             else:
                 self.velocity = self.special_direction * FLYING_EYE_SPECIAL_SPEED
             self._move_floating(collision_rects, dt)
-            if self.animator.update(dt):
+            finished = self.animator.update(dt)
+            if self.animator.frame_index >= 5 and not self._special_sfx_played:
+                self._special_sfx_played = True
+                self._pending_sfx.append(("play", "bat_spin"))
+            if finished:
                 self.state = "idle"
                 self.damage = self.scaled_damage(FLYING_EYE_DAMAGE)
                 self.special_cooldown = FLYING_EYE_SPECIAL_COOLDOWN
@@ -487,6 +507,7 @@ class LevelThreeFlyingEye(Enemy):
                 )
                 self.state = "special"
                 self._attack_hit_connected = False
+                self._special_sfx_played = False
                 self.animator.play("special", restart=True)
                 return
             if delta.length_squared():

@@ -222,6 +222,8 @@ class AnchoredTentacle:
         self.attack_cooldown = attack_cooldown
         self.cooldown_remaining = attack_cooldown
         self.hit_flash_remaining = 0.0
+        self.just_impacted = False
+        self.impact_reported = False
 
     @property
     def finished(self) -> bool:
@@ -260,6 +262,7 @@ class AnchoredTentacle:
         return True
 
     def update(self, dt: float) -> None:
+        self.just_impacted = False
         self.hit_flash_remaining = max(0.0, self.hit_flash_remaining - dt)
         if self.phase == "destroyed":
             return
@@ -287,7 +290,12 @@ class AnchoredTentacle:
             if self.cooldown_remaining <= 0.0:
                 self.phase = "attack"
                 self.elapsed = 0.0
+                self.impact_reported = False
         elif self.phase == "attack":
+            progress = self.elapsed / 0.92
+            if progress >= 0.34 and not self.impact_reported:
+                self.impact_reported = True
+                self.just_impacted = True
             if self.elapsed >= 0.92:
                 self.phase = "idle"
                 self.elapsed = 0.0
@@ -401,6 +409,12 @@ class FinalBoss:
         self.headbutt_cooldown = 0.0
         self.hit_reaction_remaining = 0.0
         self.rng = random.Random(5505)
+        self._pending_sfx: list[tuple[str, str]] = []
+
+    def consume_sfx_events(self) -> list[tuple[str, str]]:
+        events = list(self._pending_sfx)
+        self._pending_sfx.clear()
+        return events
 
     @property
     def is_intro_active(self) -> bool:
@@ -597,6 +611,7 @@ class FinalBoss:
             tentacle.update(dt)
             if tentacle.just_impacted:
                 self.shake_remaining = max(self.shake_remaining, 0.30)
+                self._pending_sfx.append(("play", "tentacle_splash"))
         self.tentacles = [
             tentacle for tentacle in self.tentacles if not tentacle.finished
         ]
@@ -605,6 +620,8 @@ class FinalBoss:
         for tentacle in self.anchored_tentacles:
             was_attacking = tentacle.phase == "attack"
             tentacle.update(dt)
+            if tentacle.just_impacted:
+                self._pending_sfx.append(("play", "tentacle_splash"))
             if was_attacking and tentacle.phase == "idle":
                 self.shake_remaining = max(self.shake_remaining, 0.22)
 

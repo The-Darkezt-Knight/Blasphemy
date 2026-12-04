@@ -11,7 +11,6 @@ from settings import (
     LEVEL_WIDTH,
     PLATFORM_EDGE_COLOR,
     PLATFORM_FILL_COLOR,
-    PLAYER_HEIGHT,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
 )
@@ -25,8 +24,8 @@ BACK_DECORATION_GROUND_SINK = 28
 FRONT_DECORATION_GROUND_SINK = 20
 CHECKPOINT_GLOW_DURATION = 0.65
 CHECKPOINT_DARKEN_TINT = (108, 111, 118, 255)
-CHECKPOINT_VISIBLE_HEIGHT = PLAYER_HEIGHT + 16
-CHECKPOINT_VISIBLE_GROUND_SINK = 4
+CHECKPOINT_PIXEL_SCALE = 3
+CHECKPOINT_VISIBLE_GROUND_SINK = 12
 CHECKPOINT_TRIGGER_WIDTH = 160
 CHECKPOINT_TRIGGER_HEIGHT = 300
 EXIT_VISUAL_HEIGHT = SCREEN_HEIGHT + 80
@@ -173,9 +172,9 @@ class Level:
         }
         checkpoint_root = Path("animations") / "checkpoint"
         self.checkpoint_images = [
-            self._load_pixel_to_height(
+            self._load_pixel_scaled(
                 checkpoint_root / f"checkpoint_{index}.png",
-                CHECKPOINT_VISIBLE_HEIGHT,
+                CHECKPOINT_PIXEL_SCALE,
             )
             for index in (1, 2)
         ]
@@ -234,12 +233,14 @@ class Level:
         return pygame.transform.smoothscale(cropped, (target_width, target_height))
 
     @staticmethod
-    def _load_pixel_to_height(path: Path, target_height: int) -> pygame.Surface:
+    def _load_pixel_scaled(path: Path, scale: int) -> pygame.Surface:
         source = pygame.image.load(path).convert_alpha()
         visible_bounds = source.get_bounding_rect(min_alpha=4)
         cropped = source.subsurface(visible_bounds).copy()
-        target_width = round(cropped.get_width() * target_height / cropped.get_height())
-        return pygame.transform.scale(cropped, (target_width, target_height))
+        return pygame.transform.scale(
+            cropped,
+            (cropped.get_width() * scale, cropped.get_height() * scale),
+        )
 
     @staticmethod
     def _load_cropped(path: Path) -> pygame.Surface:

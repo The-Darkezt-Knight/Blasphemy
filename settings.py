@@ -316,8 +316,14 @@ FINAL_BOSS_DEATH_DURATION = 1.6
 # Audio
 LEVEL_1_MUSIC_PATH = "soundtrack/level_1/Through_The_Iron_Bough.mp3"
 SWORD_SLASH_SFX_PATH = "soundtrack/slash-sword.mp3"
+ENEMY_SWORD_SLASH_SFX_PATH = "soundtrack/enemies/roblox-sword-slash.mp3"
+BOMB_EXPLODE_SFX_PATH = "soundtrack/enemies/bomb-explode-angry-birds.mp3"
+BAT_SPIN_SFX_PATH = "soundtrack/enemies/crash-spin.mp3"
+TENTACLE_SPLASH_SFX_PATH = "soundtrack/enemies/large-water-splash-1.mp3"
 MUSIC_VOLUME = 0.45
 SFX_VOLUME = 0.75
+TENTACLE_SPLASH_SFX_COOLDOWN = 0.28
+SFX_PROXIMITY_MARGIN = 160
 
 
 
