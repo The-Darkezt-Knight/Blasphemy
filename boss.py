@@ -5,6 +5,7 @@ import re
 
 import pygame
 
+from effects import AnimatedEffect, load_boss_death_frames
 from settings import (
     GRAVITY,
     KING_SLIME_DAMAGE,
@@ -101,6 +102,7 @@ class KingSlime:
         self.hit_flash_remaining = 0.0
         self.death_remaining = 0.0
         self.last_hit_attack_id: int | None = None
+        self.death_effect: AnimatedEffect | None = None
 
     @property
     def is_intro_active(self) -> bool:
@@ -146,6 +148,7 @@ class KingSlime:
         self.hit_flash_remaining = 0.0
         self.death_remaining = 0.0
         self.last_hit_attack_id = None
+        self.death_effect = None
 
     def check_trigger(self, player_rect: pygame.Rect, camera_y: int) -> bool:
         """Start the sky-drop intro once the player nears the end of Level 1."""
@@ -188,6 +191,12 @@ class KingSlime:
         self.defeated = True
         self.velocity.update(0.0, 0.0)
         self.death_remaining = KING_SLIME_DEATH_DURATION
+        frames = load_boss_death_frames((240, 240))
+        self.death_effect = AnimatedEffect(
+            frames,
+            pygame.Vector2(self.rect.centerx, self.rect.centery - 18),
+            fps=len(frames) / KING_SLIME_DEATH_DURATION,
+        )
 
     def update(
         self,
@@ -206,10 +215,13 @@ class KingSlime:
             return
 
         if self.phase == "dying":
+            if self.death_effect is not None:
+                self.death_effect.update(dt)
             self.death_remaining = max(0.0, self.death_remaining - dt)
             if self.death_remaining <= 0.0:
                 self.phase = "defeated"
                 self.visible = False
+                self.death_effect = None
             return
 
         self.hit_flash_remaining = max(0.0, self.hit_flash_remaining - dt)
@@ -413,6 +425,10 @@ class KingSlime:
     ) -> None:
         if not self.visible:
             return
+        if self.phase == "dying":
+            if self.death_effect is not None:
+                self.death_effect.draw(surface, camera_x, camera_y)
+            return
 
         image = self.frames[int(self.frame_position)]
         if self.facing > 0:
@@ -430,21 +446,6 @@ class KingSlime:
             + KING_SLIME_SPRITE_GROUND_SINK
             - self.visible_bottom
         )
-
-        if self.phase == "dying":
-            ratio = max(0.0, self.death_remaining / KING_SLIME_DEATH_DURATION)
-            scaled_width = max(1, round(image.get_width() * (0.4 + 0.6 * ratio)))
-            scaled_height = max(1, round(image.get_height() * ratio))
-            image = pygame.transform.scale(image, (scaled_width, scaled_height))
-            image.set_alpha(round(255 * ratio))
-            image_rect = image.get_rect()
-            image_rect.centerx = self.rect.centerx - camera_x
-            image_rect.y = (
-                self.rect.bottom
-                - camera_y
-                + KING_SLIME_SPRITE_GROUND_SINK
-                - round(self.visible_bottom * ratio)
-            )
 
         if image_rect.right >= 0 and image_rect.left <= SCREEN_WIDTH:
             surface.blit(image, image_rect)

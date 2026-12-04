@@ -8,6 +8,7 @@ import re
 
 import pygame
 
+from effects import AnimatedEffect, load_boss_death_frames
 from settings import (
     FINAL_BOSS_BACKGROUND_X,
     FINAL_BOSS_CONTACT_DAMAGE,
@@ -551,6 +552,7 @@ class FinalBoss:
         self.hit_reaction_remaining = 0.0
         self.rng = random.Random(5505)
         self._pending_sfx: list[tuple[str, str]] = []
+        self.death_effect: AnimatedEffect | None = None
 
     def consume_sfx_events(self) -> list[tuple[str, str]]:
         events = list(self._pending_sfx)
@@ -753,11 +755,14 @@ class FinalBoss:
 
         if self.phase == "dying":
             self._update_head_rect(self.head_x)
+            if self.death_effect is not None:
+                self.death_effect.update(dt)
             if self.phase_elapsed >= FINAL_BOSS_DEATH_DURATION:
                 self.phase = "defeated"
                 self.defeated = True
                 self.visible = False
                 self.background_visible = False
+                self.death_effect = None
 
     def _update_tentacles(self, dt: float) -> None:
         for tentacle in self.tentacles:
@@ -906,6 +911,12 @@ class FinalBoss:
         self.tentacles.clear()
         self.pierces.clear()
         self.shake_remaining = 0.85
+        frames = load_boss_death_frames((288, 288))
+        self.death_effect = AnimatedEffect(
+            frames,
+            pygame.Vector2(self.head_x, FINAL_BOSS_GROUND_Y - 82),
+            fps=10.0,
+        )
 
     def _head_image(self) -> pygame.Surface:
         if self.phase == "head_emerge":
@@ -1012,3 +1023,5 @@ class FinalBoss:
             )
         )
         surface.blit(image, rect)
+        if self.phase == "dying" and self.death_effect is not None:
+            self.death_effect.draw(surface, camera_x, camera_y)

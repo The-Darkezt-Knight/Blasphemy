@@ -5,6 +5,7 @@ import math
 
 import pygame
 
+from effects import load_bolt_frames
 from enemy import Enemy, EnemyAnimationSpec, EnemyAnimator
 from new_enemies import Crow
 from settings import (
@@ -187,6 +188,7 @@ class CultistProjectile:
         if direction.length_squared() == 0:
             direction.x = 1
         direction = direction.normalize()
+        self.frames = load_bolt_frames()
         self.position = origin.copy()
         self.velocity = direction * CULTIST_PROJECTILE_SPEED
         self.rect = pygame.Rect(0, 0, 22, 16)
@@ -204,19 +206,23 @@ class CultistProjectile:
             self.alive = False
 
     def draw(self, surface: pygame.Surface, camera_x: int, camera_y: int) -> None:
+        frame = self.frames[int(self.elapsed * 14.0) % len(self.frames)]
+        if self.velocity.x >= 0:
+            angle = math.degrees(math.atan2(-self.velocity.y, self.velocity.x))
+            image = pygame.transform.rotate(frame, angle)
+        else:
+            flipped = pygame.transform.flip(frame, True, False)
+            angle = math.degrees(math.atan2(self.velocity.y, -self.velocity.x))
+            image = pygame.transform.rotate(flipped, angle)
         center = (self.rect.centerx - camera_x, self.rect.centery - camera_y)
-        glow = pygame.Surface((52, 52), pygame.SRCALPHA)
-        pygame.draw.circle(glow, (232, 38, 48, 38), (26, 26), 24)
-        pygame.draw.circle(glow, (246, 72, 53, 90), (26, 26), 15)
-        surface.blit(glow, glow.get_rect(center=center))
-        pygame.draw.circle(surface, (255, 176, 85), center, 7)
-        pygame.draw.circle(surface, (255, 235, 178), center, 3)
+        surface.blit(image, image.get_rect(center=center))
 
 
 class Cultist(Enemy):
     """Dormant ranged enemy that reveals itself and casts fireballs."""
 
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
+    projectile_explodes_on_hit = True
     SPECS = {
         "idle": EnemyAnimationSpec(6.0),
         "side": EnemyAnimationSpec(6.0),

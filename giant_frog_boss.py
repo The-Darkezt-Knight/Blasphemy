@@ -7,6 +7,7 @@ import random
 
 import pygame
 
+from effects import AnimatedEffect, load_boss_death_frames
 from settings import (
     GIANT_FROG_CHARGE_INTERVAL,
     GIANT_FROG_CONTACT_DAMAGE,
@@ -202,6 +203,7 @@ class GiantFrog:
         self.last_hit_attack_id: int | None = None
         self.shockwaves: list[FrogShockwave] = []
         self.particles: list[FrogParticle] = []
+        self.death_effect: AnimatedEffect | None = None
         self.rng = random.Random(402)
 
     @property
@@ -274,6 +276,7 @@ class GiantFrog:
         self.last_hit_attack_id = None
         self.shockwaves.clear()
         self.particles.clear()
+        self.death_effect = None
 
     def check_trigger(self, player_rect: pygame.Rect, camera_y: int) -> bool:
         if self.phase != "waiting" or player_rect.centerx < GIANT_FROG_TRIGGER_X:
@@ -311,6 +314,12 @@ class GiantFrog:
         self.shockwaves.clear()
         self.shake_remaining = 0.38
         self._spawn_burst(34)
+        frames = load_boss_death_frames((240, 240))
+        self.death_effect = AnimatedEffect(
+            frames,
+            pygame.Vector2(self.rect.centerx, self.rect.centery - 16),
+            fps=len(frames) / GIANT_FROG_DEATH_DURATION,
+        )
 
     def update(
         self,
@@ -325,10 +334,13 @@ class GiantFrog:
         if self.phase in {"waiting", "defeated"}:
             return
         if self.phase == "dying":
+            if self.death_effect is not None:
+                self.death_effect.update(dt)
             self.death_remaining = max(0.0, self.death_remaining - dt)
             if self.death_remaining <= 0.0:
                 self.phase = "defeated"
                 self.visible = False
+                self.death_effect = None
             return
 
         self.hit_animation_remaining = max(
@@ -620,44 +632,40 @@ class GiantFrog:
             wave.draw(surface, camera_x, camera_y)
 
         if self.visible:
-            animation_name = self.animation_name
-            frame_position = self.frame_position
-            if self.hit_animation_remaining > 0.0 and self.phase == "active":
-                animation_name = "hit"
-                elapsed = GIANT_FROG_HIT_FLASH_DURATION - self.hit_animation_remaining
-                frame_position = min(
-                    len(self.animations["hit"]) - 1,
-                    elapsed * ANIMATION_FPS,
-                )
-            frames = self.animations[animation_name]
-            image = frames[min(len(frames) - 1, int(frame_position))]
-            if self.facing < 0:
-                image = pygame.transform.flip(image, True, False)
-
-            if self.combat_state == "charging":
-                image = image.copy()
-                pulse = 70 + round(45 * math.sin(self.frame_position * 2.4))
-                image.fill((pulse, 15, 10, 0), special_flags=pygame.BLEND_RGBA_ADD)
-
-            ratio = 1.0
             if self.phase == "dying":
-                ratio = max(0.0, self.death_remaining / GIANT_FROG_DEATH_DURATION)
-                width = max(1, round(image.get_width() * (0.45 + 0.55 * ratio)))
-                height = max(1, round(image.get_height() * ratio))
-                image = pygame.transform.scale(image, (width, height))
-                image.set_alpha(round(255 * ratio))
+                if self.death_effect is not None:
+                    self.death_effect.draw(surface, camera_x, camera_y)
+            else:
+                animation_name = self.animation_name
+                frame_position = self.frame_position
+                if self.hit_animation_remaining > 0.0 and self.phase == "active":
+                    animation_name = "hit"
+                    elapsed = GIANT_FROG_HIT_FLASH_DURATION - self.hit_animation_remaining
+                    frame_position = min(
+                        len(self.animations["hit"]) - 1,
+                        elapsed * ANIMATION_FPS,
+                    )
+                frames = self.animations[animation_name]
+                image = frames[min(len(frames) - 1, int(frame_position))]
+                if self.facing < 0:
+                    image = pygame.transform.flip(image, True, False)
 
-            rect = image.get_rect()
-            rect.centerx = self.rect.centerx - camera_x
-            visible_bounds = image.get_bounding_rect(min_alpha=4)
-            rect.top = (
-                self.rect.bottom
-                - camera_y
-                + 4
-                - visible_bounds.bottom
-            )
-            if rect.right >= 0 and rect.left <= SCREEN_WIDTH:
-                surface.blit(image, rect)
+                if self.combat_state == "charging":
+                    image = image.copy()
+                    pulse = 70 + round(45 * math.sin(self.frame_position * 2.4))
+                    image.fill((pulse, 15, 10, 0), special_flags=pygame.BLEND_RGBA_ADD)
+
+                rect = image.get_rect()
+                rect.centerx = self.rect.centerx - camera_x
+                visible_bounds = image.get_bounding_rect(min_alpha=4)
+                rect.top = (
+                    self.rect.bottom
+                    - camera_y
+                    + 4
+                    - visible_bounds.bottom
+                )
+                if rect.right >= 0 and rect.left <= SCREEN_WIDTH:
+                    surface.blit(image, rect)
 
         for particle in self.particles:
             particle.draw(surface, camera_x, camera_y)

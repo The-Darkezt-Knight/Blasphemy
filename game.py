@@ -15,7 +15,13 @@ from cathedral_background import CathedralBackground
 from combat import resolve_player_melee_attack
 from crypt_background import CryptBackground
 from dummy import TrainingDummy
-from effects import FloatingDamageNumber
+from effects import (
+    AnimatedEffect,
+    FloatingDamageNumber,
+    load_damaged_frames,
+    load_explosion_frames,
+    load_slash_frames,
+)
 from enemy import create_level_one_enemies
 from final_boss import FinalBoss
 from giant_frog_boss import GiantFrog
@@ -82,6 +88,8 @@ class Game:
         self.show_debug = False
         self.damage_numbers: list[FloatingDamageNumber] = []
         self.damage_number_sequence = 0
+        self.world_effects: list[AnimatedEffect] = []
+        self._last_slash_attack_id = 0
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
         self.death_modal_timeout = death_modal_timeout
@@ -155,6 +163,8 @@ class Game:
         self.level_complete = False
         self.damage_numbers.clear()
         self.damage_number_sequence = 0
+        self.world_effects.clear()
+        self._last_slash_attack_id = 0
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
         self.death_modal_remaining = self.death_modal_timeout
@@ -350,6 +360,8 @@ class Game:
             self.audio.stop_music()
         self.level_complete = False
         self.damage_numbers.clear()
+        self.world_effects.clear()
+        self._last_slash_attack_id = 0
         self.hitstop_remaining = 0.0
         self.exit_prompt_remaining = 0.0
         self.credits_elapsed = 0.0
@@ -401,6 +413,7 @@ class Game:
                 dt,
             )
             self._update_damage_numbers(dt)
+            self._update_world_effects(dt)
             if self.player.death_animation_finished:
                 self.death_modal_remaining = self.death_modal_timeout
                 self.state = "game_over"
@@ -436,6 +449,12 @@ class Game:
                 self.audio.play_sword_slash()
             if self.player.attack_cancelled:
                 self.audio.stop_sword_slash()
+            if (
+                self.player.active_attack_hitbox is not None
+                and self.player.attack_id != self._last_slash_attack_id
+            ):
+                self._last_slash_attack_id = self.player.attack_id
+                self._spawn_player_slash_effect()
 
             if self.boss is not None and self.boss.check_trigger(
                 self.player.rect, self.camera.offset_y
@@ -504,13 +523,20 @@ class Game:
                             )
                             if self._damage_player_from(source_rect, attack_damage):
                                 enemy.on_hit_player(self.player)
+                                self._spawn_damaged_effect(self.player.rect.center)
+                            if (
+                                attack_kind == "projectile"
+                                and getattr(enemy, "projectile_explodes_on_hit", False)
+                            ):
+                                self._spawn_explosion_effect(attack_hitbox.center)
                             enemy.consume_active_attack_kind(attack_kind)
                 self._resolve_enemy_body_collisions()
 
             if self.boss is not None:
                 for boss_hitbox, damage in self.boss.active_attacks:
                     if boss_hitbox.colliderect(self.player.rect):
-                        self._damage_player_from(boss_hitbox, damage)
+                        if self._damage_player_from(boss_hitbox, damage):
+                            self._spawn_damaged_effect(self.player.rect.center)
                         break
 
             self._flush_combat_sfx()
@@ -535,6 +561,7 @@ class Game:
                 else:
                     self.exit_prompt_remaining = 1.6
         self._update_damage_numbers(dt)
+        self._update_world_effects(dt)
         self.camera.update(self.player.rect, dt)
 
     def _update_damage_numbers(self, dt: float) -> None:
@@ -545,6 +572,53 @@ class Game:
             for damage_number in self.damage_numbers
             if damage_number.alive
         ]
+
+    def _update_world_effects(self, dt: float) -> None:
+        for effect in self.world_effects:
+            effect.update(dt)
+        self.world_effects = [
+            effect for effect in self.world_effects if effect.alive
+        ]
+
+    def _spawn_player_slash_effect(self) -> None:
+        if self.player is None:
+            return
+        attack_kind = self.player.attack_kind
+        is_horizontal = attack_kind in ("attack", "crouch_attack")
+        slash_kind = "horizontal" if is_horizontal else "upward"
+        flip_y = attack_kind in ("attack3", "jump_attack")
+        offset_y = 6 if attack_kind == "crouch_attack" else -6
+        position = pygame.Vector2(
+            self.player.rect.centerx + self.player.facing * 14,
+            self.player.rect.centery + offset_y,
+        )
+        self.world_effects.append(
+            AnimatedEffect(
+                load_slash_frames(slash_kind),
+                position,
+                fps=20.0,
+                flip_x=self.player.facing < 0,
+                flip_y=flip_y,
+            )
+        )
+
+    def _spawn_damaged_effect(self, center: tuple[int, int]) -> None:
+        self.world_effects.append(
+            AnimatedEffect(
+                load_damaged_frames(),
+                pygame.Vector2(center),
+                fps=18.0,
+            )
+        )
+
+    def _spawn_explosion_effect(self, center: tuple[int, int]) -> None:
+        self.world_effects.append(
+            AnimatedEffect(
+                load_explosion_frames(),
+                pygame.Vector2(center),
+                fps=16.0,
+            )
+        )
 
     def _disable_enemies(self) -> None:
         for enemy in self.enemies:
@@ -690,6 +764,8 @@ class Game:
         if self.dummy is not None:
             self.dummy.draw(self.screen, camera_x, camera_y)
         self.player.draw(self.screen, camera_x, camera_y)
+        for effect in self.world_effects:
+            effect.draw(self.screen, camera_x, camera_y)
         foreground_actors = [
             self.player.rect,
             *(enemy.rect for enemy in self.enemies if enemy.visible),

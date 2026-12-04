@@ -387,6 +387,7 @@ class HellFireball:
 
 class HellBeast(Enemy):
     _cache: dict[str, list[pygame.Surface]] | None = None
+    projectile_explodes_on_hit = True
     SPECS = {
         "idle": EnemyAnimationSpec(7.0),
         "attack": EnemyAnimationSpec(10.0, loop=False),

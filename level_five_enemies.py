@@ -14,7 +14,7 @@ from level_four_enemies import (
 )
 from level_three_enemies import _load_fantasy_base_animations
 from level_two_enemies import Cultist, Zombie, _grid_row
-from new_enemies import Dragon, FireSkull, HellBeast
+from new_enemies import Crow, Dragon, FireSkull, HellBeast
 from settings import (
     CULTIST_HEIGHT,
     GOBLIN_BOMB_COOLDOWN,
@@ -39,6 +39,7 @@ class LevelFiveGoblin(LevelFourGoblin):
     """Goblin with v1 dagger slash, v1.2 flip lunge (Attack2), and v1.3 bomb throw (Attack3)."""
 
     _v3_cache: dict[str, list[pygame.Surface]] | None = None
+    projectile_explodes_on_hit = True
     SPECS = {
         **LevelFourGoblin.SPECS,
         "ranged": EnemyAnimationSpec(14.0, loop=False),
@@ -366,6 +367,9 @@ def create_level_five_enemies() -> list[Enemy]:
         HellBeast((2020, 630 - 104), (1940, 2110)),
         HellBeast((6300, 670 - 104), (6220, 6480)),
         HellBeast((9140, 600 - 104), (9060, 9340)),
+        Crow((2640, 315), (2240, 3120)),
+        Crow((5360, 310), (4900, 5900)),
+        Crow((7160, 315), (6600, 7600)),
     ]
     for enemy in enemies:
         enemy.respawn_delay = LEVEL_FIVE_RESPAWN_DELAY

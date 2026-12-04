@@ -148,6 +148,8 @@ def _sheet_frames(
 class Enemy:
     """Shared health, respawning, collision, drawing, and hit reaction behavior."""
 
+    projectile_explodes_on_hit = False
+
     def __init__(
         self,
         spawn: tuple[int, int],

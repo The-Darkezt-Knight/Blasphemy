@@ -13,7 +13,7 @@ from level_three_enemies import (
     _load_fantasy_base_animations,
 )
 from level_two_enemies import Cultist, Zombie, _grid_row
-from new_enemies import Dragon, FireSkull, HellBeast
+from new_enemies import Crow, Dragon, FireSkull, HellBeast
 from settings import (
     CULTIST_HEIGHT,
     FLYING_EYE_DAMAGE,
@@ -267,6 +267,7 @@ class LevelFourMushroom(LevelThreeMushroom):
     """Mushroom v3 keeping melee + Attack2 slam and adding v1.3 Attack3 spore projectile."""
 
     _v3_cache: dict[str, list[pygame.Surface]] | None = None
+    projectile_explodes_on_hit = True
     SPECS = {
         **LevelThreeMushroom.SPECS,
         "ranged": EnemyAnimationSpec(14.0, loop=False),
@@ -403,6 +404,7 @@ class LevelFourFlyingEye(LevelThreeFlyingEye):
     """Flying Eye v3 keeping bite + Attack2 dive and adding v1.3 Attack3 orb shot."""
 
     _v3_cache: dict[str, list[pygame.Surface]] | None = None
+    projectile_explodes_on_hit = True
     SPECS = {
         **LevelThreeFlyingEye.SPECS,
         "ranged": EnemyAnimationSpec(12.0, loop=False),
@@ -845,6 +847,8 @@ def create_level_four_enemies() -> list[Enemy]:
         Dragon((8080, 265), (7440, 9100)),
         HellBeast((2040, 640 - 104), (1960, 2130)),
         HellBeast((6280, 670 - 104), (6200, 6500)),
+        Crow((2660, 320), (2250, 3150)),
+        Crow((6900, 315), (6500, 7350)),
     ]
     for enemy in enemies:
         enemy.respawn_delay = LEVEL_FOUR_RESPAWN_DELAY
