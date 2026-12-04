@@ -69,6 +69,7 @@ class KingSlime:
     """Terraria-inspired leaping mini-boss guarding the Level 1 exit."""
 
     _cached_assets: tuple[list[pygame.Surface], int] | None = None
+    mob_key = "king_slime"
     name = "King Slime"
     hud_color = (66, 135, 245)
     exit_prompt = "Defeat King Slime to unlock the exit!"
@@ -85,6 +86,7 @@ class KingSlime:
         self.max_health = KING_SLIME_MAX_HEALTH
         self.health = KING_SLIME_MAX_HEALTH
         self.damage = KING_SLIME_DAMAGE
+        self.speed_multiplier = 1.0
 
         self.phase = "waiting"
         self.active = False
@@ -103,6 +105,12 @@ class KingSlime:
         self.death_remaining = 0.0
         self.last_hit_attack_id: int | None = None
         self.death_effect: AnimatedEffect | None = None
+
+    def apply_dev_stats(self, stats: object) -> None:
+        self.max_health = max(1, int(stats.health))
+        self.health = self.max_health
+        self.damage = max(1, int(stats.attack))
+        self.speed_multiplier = max(0.05, float(stats.speed_multiplier))
 
     @property
     def is_intro_active(self) -> bool:
@@ -292,7 +300,9 @@ class KingSlime:
         )
         if landed:
             self.velocity.x = 0.0
-            self.jump_cooldown_remaining = KING_SLIME_JUMP_COOLDOWN
+            self.jump_cooldown_remaining = (
+                KING_SLIME_JUMP_COOLDOWN / max(0.25, self.speed_multiplier)
+            )
 
         fps = ANIMATION_FPS if self.grounded else AIRBORNE_FPS
         self.frame_position = (self.frame_position + fps * dt) % len(self.frames)
@@ -307,7 +317,8 @@ class KingSlime:
             KING_SLIME_HIGH_LEAP_MAX_SPEED_X
             if is_high_leap
             else KING_SLIME_MAX_LEAP_SPEED_X
-        )
+        ) * self.speed_multiplier
+        min_vx = KING_SLIME_MIN_LEAP_SPEED_X * self.speed_multiplier
 
         dx = player_rect.centerx - self.rect.centerx
         self.facing = 1 if dx >= 0 else -1
@@ -316,9 +327,7 @@ class KingSlime:
             vx = 0.0
         else:
             desired_speed = abs(dx) / flight_time
-            clamped_speed = max(
-                KING_SLIME_MIN_LEAP_SPEED_X, min(desired_speed, max_vx)
-            )
+            clamped_speed = max(min_vx, min(desired_speed, max_vx))
             vx = self.facing * clamped_speed
 
         self.velocity.x = vx

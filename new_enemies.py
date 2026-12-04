@@ -140,14 +140,14 @@ class FlyingHunter(Enemy):
             and delta.length_squared()
         ):
             self.facing = 1 if delta.x >= 0 else -1
-            self.velocity = delta.normalize() * self.dive_speed
+            self.velocity = delta.normalize() * (self.dive_speed * self.speed_multiplier)
             self.state = "attack"
             self.attack_remaining = 0.56
             self._attack_hit_connected = False
             self.animator.play("attack", restart=True)
         elif distance <= self.detection_range and delta.length_squared():
             self.facing = 1 if delta.x >= 0 else -1
-            self.velocity = delta.normalize() * self.chase_speed
+            self.velocity = delta.normalize() * (self.chase_speed * self.speed_multiplier)
             self.animator.play("flight")
         else:
             hover_target = self.home + pygame.Vector2(
@@ -177,6 +177,7 @@ class FlyingHunter(Enemy):
 
 
 class FireSkull(FlyingHunter):
+    mob_key = "fire_skull"
     _cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(9.0),
@@ -216,6 +217,7 @@ class FireSkull(FlyingHunter):
 
 
 class Crow(FlyingHunter):
+    mob_key = "crow"
     _cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(7.0),
@@ -263,6 +265,7 @@ class Crow(FlyingHunter):
 
 
 class Dragon(FlyingHunter):
+    mob_key = "dragon"
     _cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(8.0),
@@ -340,7 +343,12 @@ class HellFireball:
     _frames: list[pygame.Surface] | None = None
 
     def __init__(
-        self, origin: pygame.Vector2, target: pygame.Vector2, damage: int
+        self,
+        origin: pygame.Vector2,
+        target: pygame.Vector2,
+        damage: int,
+        *,
+        speed: float = 330.0,
     ) -> None:
         if HellFireball._frames is None:
             HellFireball._frames = _folder_frames(
@@ -350,7 +358,7 @@ class HellFireball:
         direction = target - origin
         if not direction.length_squared():
             direction.x = 1.0
-        self.velocity = direction.normalize() * 330.0
+        self.velocity = direction.normalize() * speed
         self.position = origin.copy()
         self.rect = pygame.Rect(0, 0, 30, 26)
         self.rect.center = (round(origin.x), round(origin.y))
@@ -386,6 +394,7 @@ class HellFireball:
 
 
 class HellBeast(Enemy):
+    mob_key = "hell_beast"
     _cache: dict[str, list[pygame.Surface]] | None = None
     projectile_explodes_on_hit = True
     SPECS = {
@@ -458,6 +467,7 @@ class HellBeast(Enemy):
                     origin,
                     pygame.Vector2(player_rect.center),
                     self.scaled_damage(self.base_damage),
+                    speed=330.0 * self.speed_multiplier,
                 )
                 self.projectile_fired = True
             if self.animator.update(dt):

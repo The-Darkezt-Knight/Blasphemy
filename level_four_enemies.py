@@ -217,7 +217,7 @@ class LevelFourGoblin(Goblin):
         if self.state == "special":
             frame = self.animator.frame_index
             if frame in (0, 1, 5, 6):
-                self.velocity.x = self.facing * 265.0
+                self.velocity.x = self.facing * 265.0 * self.speed_multiplier
             else:
                 self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
@@ -340,7 +340,7 @@ class LevelFourMushroom(LevelThreeMushroom):
                     loop_count=4,
                     origin=origin,
                     target=pygame.Vector2(player_rect.center),
-                    speed=MUSHROOM_PROJECTILE_SPEED,
+                    speed=MUSHROOM_PROJECTILE_SPEED * self.speed_multiplier,
                     damage=self.scaled_damage(MUSHROOM_PROJECTILE_DAMAGE),
                     hitbox_size=(22, 22),
                 )
@@ -481,7 +481,7 @@ class LevelFourFlyingEye(LevelThreeFlyingEye):
                     loop_count=3,
                     origin=origin,
                     target=pygame.Vector2(player_rect.center),
-                    speed=FLYING_EYE_PROJECTILE_SPEED,
+                    speed=FLYING_EYE_PROJECTILE_SPEED * self.speed_multiplier,
                     damage=self.scaled_damage(FLYING_EYE_PROJECTILE_DAMAGE),
                     hitbox_size=(20, 20),
                 )
@@ -541,6 +541,7 @@ class LevelFourFlyingEye(LevelThreeFlyingEye):
 class LevelFourSkeleton(Enemy):
     """Skeleton warrior with melee slash, Shield guard, and v1.3 spinning Sword_sprite throw."""
 
+    mob_key = "skeleton"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(6.0),
@@ -681,7 +682,7 @@ class LevelFourSkeleton(Enemy):
                     loop_count=3,
                     origin=origin,
                     target=pygame.Vector2(player_rect.center),
-                    speed=SKELETON_PROJECTILE_SPEED,
+                    speed=SKELETON_PROJECTILE_SPEED * self.speed_multiplier,
                     damage=self.scaled_damage(SKELETON_PROJECTILE_DAMAGE),
                     hitbox_size=(28, 28),
                 )
@@ -729,13 +730,13 @@ class LevelFourSkeleton(Enemy):
         else:
             if abs(delta_x) <= SKELETON_DETECTION_RANGE and vertical_overlap:
                 self.facing = 1 if delta_x >= 0 else -1
-                self.velocity.x = self.facing * SKELETON_CHASE_SPEED
+                self.velocity.x = self.facing * SKELETON_CHASE_SPEED * self.speed_multiplier
             else:
                 if self.rect.left <= self.patrol_left:
                     self.facing = 1
                 elif self.rect.right >= self.patrol_right:
                     self.facing = -1
-                self.velocity.x = self.facing * SKELETON_PATROL_SPEED
+                self.velocity.x = self.facing * SKELETON_PATROL_SPEED * self.speed_multiplier
             self.state = "walk"
             self.animator.play("walk")
 

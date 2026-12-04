@@ -2,6 +2,7 @@
 
 import ctypes
 import math
+from pathlib import Path
 import sys
 
 import pygame
@@ -14,6 +15,7 @@ from catacomb_background import CatacombBackground
 from cathedral_background import CathedralBackground
 from combat import resolve_player_melee_attack
 from crypt_background import CryptBackground
+from database import DEFAULT_DB_PATH, GameDatabase
 from dummy import TrainingDummy
 from effects import (
     AnimatedEffect,
@@ -34,6 +36,7 @@ from level_three import LevelThree
 from level_three_enemies import create_level_three_enemies
 from level_two import LevelTwo
 from level_two_enemies import create_level_two_enemies
+from menu_ui import MenuController
 from ossuary_background import OssuaryBackground
 from player import Player
 from settings import (
@@ -65,7 +68,12 @@ def _enable_dpi_awareness() -> None:
 
 
 class Game:
-    def __init__(self, *, death_modal_timeout: float = DEATH_MODAL_TIMEOUT) -> None:
+    def __init__(
+        self,
+        *,
+        death_modal_timeout: float = DEATH_MODAL_TIMEOUT,
+        db_path: str | Path = DEFAULT_DB_PATH,
+    ) -> None:
         _enable_dpi_awareness()
         pygame.init()
         pygame.display.set_caption(TITLE)
@@ -98,11 +106,6 @@ class Game:
         self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
         self.credits_finished = False
 
-        self.level_buttons: dict[int, pygame.Rect] = {}
-        for level_number, center_y in enumerate((270, 335, 400, 465, 530), start=1):
-            button = pygame.Rect(0, 0, 450, 50)
-            button.center = (SCREEN_WIDTH // 2, center_y)
-            self.level_buttons[level_number] = button
         self.death_modal_rect = pygame.Rect(0, 0, 480, 300)
         self.death_modal_rect.center = (SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
         self.restart_button = pygame.Rect(0, 0, 320, 50)
@@ -156,7 +159,47 @@ class Game:
         self.enemies = []
         self.boss: KingSlime | GiantFrog | FinalBoss | None = None
         self.camera: Camera | None = None
-        self.audio: AudioManager | None = None
+        self.db = GameDatabase(db_path)
+        self.audio = AudioManager()
+        audio_settings = self.db.get_audio_settings()
+        self.audio.apply_settings(
+            music_volume=audio_settings.music_volume,
+            sfx_volume=audio_settings.sfx_volume,
+            music_muted=audio_settings.music_muted,
+            sfx_muted=audio_settings.sfx_muted,
+        )
+        self.menu_ui = MenuController(
+            self.db,
+            self.audio,
+            on_start_level=self._start_game,
+            on_exit=self._request_exit,
+        )
+
+    def _request_exit(self) -> None:
+        self.running = False
+
+    def _apply_developer_mob_overrides(self) -> None:
+        active_player = self.menu_ui.active_player
+        if active_player is None or not active_player.is_developer:
+            return
+        mob_stats = self.db.get_mob_stats()
+        for enemy in self.enemies:
+            mob_key = getattr(enemy, "mob_key", "")
+            stats = mob_stats.get(mob_key)
+            if stats is not None and hasattr(enemy, "apply_dev_stats"):
+                enemy.apply_dev_stats(stats)
+        if self.boss is not None:
+            boss_key = getattr(self.boss, "mob_key", "")
+            stats = mob_stats.get(boss_key)
+            if stats is not None and hasattr(self.boss, "apply_dev_stats"):
+                self.boss.apply_dev_stats(stats)
+
+    def _record_level_passed(self, level_number: int) -> None:
+        active_player = self.menu_ui.active_player
+        if active_player is None:
+            return
+        updated = self.db.mark_level_passed(active_player.id, level_number)
+        self.menu_ui.active_player = updated
 
     def _load_game(self) -> None:
         """Create or reset gameplay resources for the selected level."""
@@ -203,12 +246,10 @@ class Game:
             self.enemies = create_level_five_enemies()
             self.boss = FinalBoss()
 
+        self._apply_developer_mob_overrides()
         self.player = Player(tuple(map(round, self.level.spawn_point)))
         self.camera = Camera(self.level.world_width)
-        if self.audio is None:
-            self.audio = AudioManager()
-        else:
-            self.audio.stop_all_sfx()
+        self.audio.stop_all_sfx()
         self.audio.start_level_music()
 
     def _create_menu_background(self) -> pygame.Surface:
@@ -244,12 +285,21 @@ class Game:
             self._draw()
         if self.audio is not None:
             self.audio.stop_music()
+        self.db.close()
         pygame.quit()
 
     def _handle_events(self) -> None:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
+            elif (
+                event.type == pygame.KEYDOWN
+                and event.key == pygame.K_F11
+            ):
+                self.fullscreen = not self.fullscreen
+                self.screen = self._create_display()
+            elif self.state == "menu":
+                self.menu_ui.handle_event(event)
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     if self.state == "playing":
@@ -262,11 +312,6 @@ class Game:
                         self.running = False
                 elif event.key == pygame.K_RETURN and self.state == "ending_credits":
                     self._return_to_menu()
-                elif event.key == pygame.K_F11:
-                    self.fullscreen = not self.fullscreen
-                    self.screen = self._create_display()
-                elif self.state == "menu":
-                    continue
                 elif event.key == pygame.K_F3:
                     self.show_debug = not self.show_debug
                 elif (
@@ -286,23 +331,18 @@ class Game:
                         self.player.rect, self.player.facing, self.level.world_width
                     )
             elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if self.state == "menu":
-                    for level_number in (1, 2, 3, 4, 5):
-                        if self.level_buttons[level_number].collidepoint(event.pos):
-                            self._start_game(level_number)
-                            break
-                elif self.state == "game_over":
+                if self.state == "game_over":
                     if self.restart_button.collidepoint(event.pos):
                         self._restart_game()
                     elif self.menu_button.collidepoint(event.pos):
                         self._return_to_menu()
                 elif self.state == "paused":
                     if self.pause_music_button.collidepoint(event.pos):
-                        if self.audio is not None:
-                            self.audio.toggle_music_mute()
+                        self.audio.toggle_music_mute()
+                        self.menu_ui.persist_audio_settings()
                     elif self.pause_sfx_button.collidepoint(event.pos):
-                        if self.audio is not None:
-                            self.audio.toggle_sfx_mute()
+                        self.audio.toggle_sfx_mute()
+                        self.menu_ui.persist_audio_settings()
                     elif self.pause_resume_button.collidepoint(event.pos):
                         self._resume_game()
                     elif self.pause_menu_button.collidepoint(event.pos):
@@ -367,6 +407,7 @@ class Game:
         self.credits_elapsed = 0.0
         self.credits_scroll_y = float(SCREEN_HEIGHT + 70)
         self.credits_finished = False
+        self.menu_ui.refresh_active_player()
         self.state = "menu"
 
     def _draw_loading_screen(self) -> None:
@@ -381,7 +422,10 @@ class Game:
         pygame.display.flip()
 
     def _update(self, dt: float) -> None:
-        if self.state in {"menu", "paused"}:
+        if self.state == "menu":
+            self.menu_ui.update(dt)
+            return
+        if self.state == "paused":
             return
         if self.state == "ending_credits":
             self.credits_elapsed += dt
@@ -553,6 +597,7 @@ class Game:
 
             if self.level.reached_exit(self.player.rect):
                 if self.boss is None or self.boss.defeated:
+                    self._record_level_passed(self.selected_level)
                     if self.selected_level == 5:
                         self._start_ending_cutscene()
                         return
@@ -807,43 +852,7 @@ class Game:
         pygame.display.flip()
 
     def _draw_menu(self) -> None:
-        self.screen.blit(self.menu_background, (0, 0))
-
-        title_shadow = self.menu_title_font.render("BLASPHEMY", True, (3, 3, 5))
-        title = self.menu_title_font.render("BLASPHEMY", True, (220, 213, 204))
-        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, 115))
-        self.screen.blit(title_shadow, title_rect.move(4, 5))
-        self.screen.blit(title, title_rect)
-
-        subtitle = self.font.render(
-            "Choose where the pilgrimage begins", True, (145, 135, 132)
-        )
-        self.screen.blit(
-            subtitle,
-            subtitle.get_rect(center=(SCREEN_WIDTH // 2, 180)),
-        )
-
-        labels = {
-            1: "LEVEL 1  —  RUINED VILLAGE",
-            2: "LEVEL 2  —  FORGOTTEN CRYPT",
-            3: "LEVEL 3  —  BONE OSSUARY",
-            4: "LEVEL 4  —  HERETIC CATHEDRAL",
-            5: "LEVEL 5  —  CRIMSON CATACOMBS",
-        }
-        for level_number, rect in self.level_buttons.items():
-            self._draw_button(
-                rect,
-                labels[level_number],
-                self.modal_button_font,
-                enabled=level_number <= 5,
-            )
-
-        hint = self.font.render(
-            "Select a level to begin.", True, (132, 124, 128)
-        )
-        self.screen.blit(
-            hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 590))
-        )
+        self.menu_ui.draw(self.screen, self.menu_background)
 
     def _draw_button(
         self,

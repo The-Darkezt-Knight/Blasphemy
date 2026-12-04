@@ -498,6 +498,7 @@ class FinalBoss:
         list[pygame.Surface],
     ] | None = None
 
+    mob_key = "final_boss"
     name = "Monstrum"
     hud_color = (204, 27, 45)
     exit_prompt = "Defeat Monstrum to unlock the catacomb exit!"
@@ -524,6 +525,8 @@ class FinalBoss:
 
         self.max_health = FINAL_BOSS_MAX_HEALTH
         self.health = self.max_health
+        self.damage_multiplier = 1.0
+        self.speed_multiplier = 1.0
         self.rect = pygame.Rect(0, 0, 158, 146)
         self.phase = "waiting"
         self.active = False
@@ -553,6 +556,15 @@ class FinalBoss:
         self.rng = random.Random(5505)
         self._pending_sfx: list[tuple[str, str]] = []
         self.death_effect: AnimatedEffect | None = None
+
+    def apply_dev_stats(self, stats: object) -> None:
+        self.max_health = max(1, int(stats.health))
+        self.health = self.max_health
+        self.damage_multiplier = max(0.05, float(stats.attack_multiplier))
+        self.speed_multiplier = max(0.05, float(stats.speed_multiplier))
+
+    def _scaled_damage(self, base: int) -> int:
+        return max(1, round(base * self.damage_multiplier))
 
     def consume_sfx_events(self) -> list[tuple[str, str]]:
         events = list(self._pending_sfx)
@@ -597,35 +609,45 @@ class FinalBoss:
     @property
     def active_attacks(self) -> tuple[tuple[pygame.Rect, int], ...]:
         attacks: list[tuple[pygame.Rect, int]] = []
+        tentacle_damage = self._scaled_damage(FINAL_BOSS_TENTACLE_DAMAGE)
         for tentacle in self.anchored_tentacles:
             hitbox = tentacle.active_hitbox
             if hitbox is not None:
-                attacks.append((hitbox, FINAL_BOSS_TENTACLE_DAMAGE))
+                attacks.append((hitbox, tentacle_damage))
         for tentacle in self.tentacles:
             hitbox = tentacle.active_hitbox
             if hitbox is not None:
-                attacks.append((hitbox, FINAL_BOSS_TENTACLE_DAMAGE))
+                attacks.append((hitbox, tentacle_damage))
         for pierce in self.pierces:
             hitbox = pierce.active_hitbox
             if hitbox is not None:
-                attacks.append((hitbox, FINAL_BOSS_TENTACLE_DAMAGE))
+                attacks.append((hitbox, tentacle_damage))
 
         if self.phase == "head_emerge":
             progress = self.phase_elapsed / 0.86
             if 0.5 <= progress <= 0.82:
                 attacks.append(
-                    (self.rect.inflate(34, 12), FINAL_BOSS_EMERGENCE_DAMAGE)
+                    (
+                        self.rect.inflate(34, 12),
+                        self._scaled_damage(FINAL_BOSS_EMERGENCE_DAMAGE),
+                    )
                 )
         if (
             self.phase == "head_active"
             and 0.20 <= self.headbutt_elapsed <= 0.56
         ):
             attacks.append(
-                (self.rect.inflate(50, 12), FINAL_BOSS_HEADBUTT_DAMAGE)
+                (
+                    self.rect.inflate(50, 12),
+                    self._scaled_damage(FINAL_BOSS_HEADBUTT_DAMAGE),
+                )
             )
         if self.phase == "head_active":
             attacks.append(
-                (self.rect.inflate(12, 4), FINAL_BOSS_CONTACT_DAMAGE)
+                (
+                    self.rect.inflate(12, 4),
+                    self._scaled_damage(FINAL_BOSS_CONTACT_DAMAGE),
+                )
             )
         return tuple(attacks)
 
@@ -674,15 +696,28 @@ class FinalBoss:
         if self.phase in {"waiting", "defeated"}:
             return
 
-        self.phase_elapsed += dt
-        self.animation_elapsed += dt
+        action_dt = (
+            dt * self.speed_multiplier
+            if self.phase
+            in {
+                "tentacles",
+                "head_warning",
+                "head_emerge",
+                "head_active",
+                "head_retreat",
+                "background_return",
+            }
+            else dt
+        )
+        self.phase_elapsed += action_dt
+        self.animation_elapsed += action_dt
         self.shake_remaining = max(0.0, self.shake_remaining - dt)
         self.hit_reaction_remaining = max(
             0.0, self.hit_reaction_remaining - dt
         )
-        self._update_anchored_tentacles(dt, player_rect.centerx)
-        self._update_tentacles(dt)
-        self._update_pierces(dt)
+        self._update_anchored_tentacles(action_dt, player_rect.centerx)
+        self._update_tentacles(action_dt)
+        self._update_pierces(action_dt)
 
         if self.phase == "intro":
             if self.phase_elapsed >= FINAL_BOSS_INTRO_DURATION:
@@ -696,7 +731,7 @@ class FinalBoss:
             ):
                 self._begin_head_warning(player_rect.centerx)
             else:
-                self._update_pierce_spawning(player_rect.centerx, dt)
+                self._update_pierce_spawning(player_rect.centerx, action_dt)
             return
 
         if self.phase == "head_warning":
@@ -724,8 +759,8 @@ class FinalBoss:
             return
 
         if self.phase == "head_active":
-            self._update_head_active(player_rect, dt)
-            self.tentacle_spawn_timer -= dt
+            self._update_head_active(player_rect, action_dt)
+            self.tentacle_spawn_timer -= action_dt
             max_tentacles = 2 if self.wave_index >= 3 else 1
             if (
                 self.tentacle_spawn_timer <= 0.0
@@ -735,7 +770,7 @@ class FinalBoss:
                 self.tentacle_spawn_timer = (
                     FINAL_BOSS_TENTACLE_ATTACK_COOLDOWN
                 )
-            self._update_pierce_spawning(player_rect.centerx, dt)
+            self._update_pierce_spawning(player_rect.centerx, action_dt)
             return
 
         if self.phase == "head_retreat":

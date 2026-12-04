@@ -241,7 +241,11 @@ class LevelFiveSkeleton(LevelFourSkeleton):
                 self.projectile.update(collision_rects, dt)
                 if not self.projectile.alive:
                     self.projectile = None
-            self.velocity.x = self.facing * 125.0 if self.animator.frame_index == 6 else 0.0
+            self.velocity.x = (
+                self.facing * 125.0 * self.speed_multiplier
+                if self.animator.frame_index == 6
+                else 0.0
+            )
             self._move_physics(collision_rects, one_way_rects, dt)
             finished = self.animator.update(dt)
             if self.animator.frame_index >= 6 and not self._attack_sfx_played:

@@ -79,6 +79,7 @@ def _grid_row(
 class Zombie(Enemy):
     """Ground melee enemy using only sheet rows 1, 2, 3, and 6."""
 
+    mob_key = "zombie"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(7.0),
@@ -156,13 +157,13 @@ class Zombie(Enemy):
         else:
             if abs(delta_x) <= ZOMBIE_DETECTION_RANGE and vertical_overlap:
                 self.facing = 1 if delta_x >= 0 else -1
-                self.velocity.x = self.facing * ZOMBIE_CHASE_SPEED
+                self.velocity.x = self.facing * ZOMBIE_CHASE_SPEED * self.speed_multiplier
             else:
                 if self.rect.left <= self.patrol_left:
                     self.facing = 1
                 elif self.rect.right >= self.patrol_right:
                     self.facing = -1
-                self.velocity.x = self.facing * ZOMBIE_PATROL_SPEED
+                self.velocity.x = self.facing * ZOMBIE_PATROL_SPEED * self.speed_multiplier
             self.state = "walk"
             self.animator.play("walk")
 
@@ -183,14 +184,20 @@ class Zombie(Enemy):
 
 
 class CultistProjectile:
-    def __init__(self, origin: pygame.Vector2, target: pygame.Vector2) -> None:
+    def __init__(
+        self,
+        origin: pygame.Vector2,
+        target: pygame.Vector2,
+        *,
+        speed: float = CULTIST_PROJECTILE_SPEED,
+    ) -> None:
         direction = target - origin
         if direction.length_squared() == 0:
             direction.x = 1
         direction = direction.normalize()
         self.frames = load_bolt_frames()
         self.position = origin.copy()
-        self.velocity = direction * CULTIST_PROJECTILE_SPEED
+        self.velocity = direction * speed
         self.rect = pygame.Rect(0, 0, 22, 16)
         self.rect.center = (round(origin.x), round(origin.y))
         self.elapsed = 0.0
@@ -221,6 +228,7 @@ class CultistProjectile:
 class Cultist(Enemy):
     """Dormant ranged enemy that reveals itself and casts fireballs."""
 
+    mob_key = "cultist"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     projectile_explodes_on_hit = True
     SPECS = {
@@ -328,7 +336,9 @@ class Cultist(Enemy):
                     self.rect.centery - 16,
                 )
                 self.projectile = CultistProjectile(
-                    origin, pygame.Vector2(player_rect.center)
+                    origin,
+                    pygame.Vector2(player_rect.center),
+                    speed=CULTIST_PROJECTILE_SPEED * self.speed_multiplier,
                 )
                 self.projectile_fired = True
             if self.animator.update(dt):
@@ -382,6 +392,7 @@ class Cultist(Enemy):
 class Mushroom(Enemy):
     """Ground sentinel that replaces the Beast while retaining its charge role."""
 
+    mob_key = "mushroom"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(6.0),
@@ -480,7 +491,7 @@ class Mushroom(Enemy):
             if self.warning_remaining <= 0.0:
                 self.state = "charge"
                 self.charge_remaining = MUSHROOM_CHARGE_DURATION
-                self.velocity.x = self.facing * MUSHROOM_CHARGE_SPEED
+                self.velocity.x = self.facing * MUSHROOM_CHARGE_SPEED * self.speed_multiplier
                 self.animator.play("run", restart=True)
             return
         if self.state == "charge":
@@ -516,6 +527,7 @@ class Mushroom(Enemy):
 class FlyingEye(Enemy):
     """Small airborne dash enemy replacing the Flame."""
 
+    mob_key = "flying_eye"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(9.0),
@@ -632,7 +644,7 @@ class FlyingEye(Enemy):
                     if delta.length_squared()
                     else pygame.Vector2(1, 0)
                 )
-                self.velocity = direction * FLYING_EYE_DASH_SPEED
+                self.velocity = direction * FLYING_EYE_DASH_SPEED * self.speed_multiplier
             return
         if self.state == "dash":
             self.dash_remaining -= dt
@@ -647,7 +659,7 @@ class FlyingEye(Enemy):
         self.animator.play("flight")
         if delta.length() <= FLYING_EYE_DETECTION_RANGE:
             if delta.length_squared():
-                self.velocity = delta.normalize() * FLYING_EYE_CHASE_SPEED
+                self.velocity = delta.normalize() * FLYING_EYE_CHASE_SPEED * self.speed_multiplier
             self._move_floating(collision_rects, dt)
             self.animator.update(dt)
             if self.dash_cooldown <= 0.0 and delta.length() < 300:

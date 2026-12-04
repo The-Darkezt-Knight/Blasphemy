@@ -95,10 +95,18 @@ class FrogParticle:
 
 
 class FrogShockwave:
-    def __init__(self, origin_x: int, ground_y: int, direction: int) -> None:
+    def __init__(
+        self,
+        origin_x: int,
+        ground_y: int,
+        direction: int,
+        *,
+        speed: float = GIANT_FROG_WAVE_SPEED,
+    ) -> None:
         self.position_x = float(origin_x)
         self.ground_y = ground_y
         self.direction = direction
+        self.speed = speed
         self.rect = pygame.Rect(0, 0, 76, 28)
         self.rect.midbottom = (origin_x, ground_y)
         self.elapsed = 0.0
@@ -111,7 +119,7 @@ class FrogShockwave:
         dt: float,
     ) -> None:
         self.elapsed += dt
-        self.position_x += self.direction * GIANT_FROG_WAVE_SPEED * dt
+        self.position_x += self.direction * self.speed * dt
         self.rect.centerx = round(self.position_x)
         supported = any(
             segment.left <= self.rect.centerx <= segment.right
@@ -148,6 +156,7 @@ class GiantFrog:
     """The Mutant Toad boss, retaining the Level 3 hopping encounter."""
 
     _cached_assets: tuple[dict[str, list[pygame.Surface]], int] | None = None
+    mob_key = "giant_frog"
     name = "Mutant Toad"
     hud_color = (225, 67, 78)
     exit_prompt = "Defeat the Mutant Toad to unlock the ossuary exit!"
@@ -179,6 +188,8 @@ class GiantFrog:
         self.max_health = GIANT_FROG_MAX_HEALTH
         self.health = self.max_health
         self.damage = GIANT_FROG_CONTACT_DAMAGE
+        self.damage_multiplier = 1.0
+        self.speed_multiplier = 1.0
 
         self.phase = "waiting"
         self.combat_state = "idle"
@@ -206,6 +217,16 @@ class GiantFrog:
         self.death_effect: AnimatedEffect | None = None
         self.rng = random.Random(402)
 
+    def apply_dev_stats(self, stats: object) -> None:
+        self.max_health = max(1, int(stats.health))
+        self.health = self.max_health
+        self.damage_multiplier = max(0.05, float(stats.attack_multiplier))
+        self.damage = max(1, round(GIANT_FROG_CONTACT_DAMAGE * self.damage_multiplier))
+        self.speed_multiplier = max(0.05, float(stats.speed_multiplier))
+
+    def _scaled_damage(self, base: int) -> int:
+        return max(1, round(base * self.damage_multiplier))
+
     @property
     def is_intro_active(self) -> bool:
         return self.phase == "intro_drop"
@@ -231,11 +252,14 @@ class GiantFrog:
         attacks: list[tuple[pygame.Rect, int]] = []
         contact = self.contact_hitbox
         if contact is not None:
-            attacks.append((contact, GIANT_FROG_CONTACT_DAMAGE))
+            attacks.append((contact, self._scaled_damage(GIANT_FROG_CONTACT_DAMAGE)))
         if self.slam_hitbox_remaining > 0.0:
-            attacks.append((self.rect.inflate(115, 34), GIANT_FROG_SLAM_DAMAGE))
+            attacks.append(
+                (self.rect.inflate(115, 34), self._scaled_damage(GIANT_FROG_SLAM_DAMAGE))
+            )
+        wave_damage = self._scaled_damage(GIANT_FROG_WAVE_DAMAGE)
         attacks.extend(
-            (wave.rect, GIANT_FROG_WAVE_DAMAGE)
+            (wave.rect, wave_damage)
             for wave in self.shockwaves
             if wave.alive
         )
@@ -451,11 +475,11 @@ class GiantFrog:
         )
         max_speed = (
             GIANT_FROG_HIGH_LEAP_SPEED_X if high else GIANT_FROG_MAX_LEAP_SPEED_X
-        )
+        ) * self.speed_multiplier
         dx = player_rect.centerx - self.rect.centerx
         self.facing = 1 if dx >= 0 else -1
         flight_time = 2.0 * jump_speed / GRAVITY
-        speed = min(max_speed, max(85.0, abs(dx) / flight_time))
+        speed = min(max_speed, max(85.0 * self.speed_multiplier, abs(dx) / flight_time))
         self.velocity.x = 0.0 if abs(dx) < 34 else self.facing * speed
         self.velocity.y = -jump_speed
         self.grounded = False
@@ -472,10 +496,11 @@ class GiantFrog:
             self._spawn_waves(self.rect.bottom)
 
     def _spawn_waves(self, ground_y: int) -> None:
+        wave_speed = GIANT_FROG_WAVE_SPEED * self.speed_multiplier
         self.shockwaves.extend(
             (
-                FrogShockwave(self.rect.centerx - 24, ground_y, -1),
-                FrogShockwave(self.rect.centerx + 24, ground_y, 1),
+                FrogShockwave(self.rect.centerx - 24, ground_y, -1, speed=wave_speed),
+                FrogShockwave(self.rect.centerx + 24, ground_y, 1, speed=wave_speed),
             )
         )
 

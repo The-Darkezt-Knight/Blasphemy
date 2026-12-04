@@ -50,6 +50,8 @@ class AudioManager:
         self.sfx: dict[str, pygame.mixer.Sound] = {}
         self._last_played: dict[str, float] = {}
         self._owned_channels: dict[tuple[str, int], pygame.mixer.Channel] = {}
+        self.music_volume = MUSIC_VOLUME
+        self.sfx_volume = SFX_VOLUME
         self.music_muted = False
         self.sfx_muted = False
 
@@ -66,14 +68,45 @@ class AudioManager:
         slash_path = Path(SWORD_SLASH_SFX_PATH)
         if slash_path.is_file():
             self.sword_slash = pygame.mixer.Sound(slash_path)
-            self.sword_slash.set_volume(SFX_VOLUME)
+            self.sword_slash.set_volume(self.sfx_volume)
 
         for key, raw_path in ENEMY_SFX_PATHS.items():
             sfx_path = Path(raw_path)
             if sfx_path.is_file():
                 sound = pygame.mixer.Sound(sfx_path)
-                sound.set_volume(SFX_VOLUME)
+                sound.set_volume(self.sfx_volume)
                 self.sfx[key] = sound
+
+    def apply_settings(
+        self,
+        *,
+        music_volume: float,
+        sfx_volume: float,
+        music_muted: bool,
+        sfx_muted: bool,
+    ) -> None:
+        self.music_muted = music_muted
+        self.sfx_muted = sfx_muted
+        self.set_music_volume(music_volume)
+        self.set_sfx_volume(sfx_volume)
+        if self.sfx_muted:
+            self.stop_all_sfx()
+
+    def set_music_volume(self, volume: float) -> float:
+        self.music_volume = max(0.0, min(1.0, float(volume)))
+        if self.enabled:
+            pygame.mixer.music.set_volume(
+                0.0 if self.music_muted else self.music_volume
+            )
+        return self.music_volume
+
+    def set_sfx_volume(self, volume: float) -> float:
+        self.sfx_volume = max(0.0, min(1.0, float(volume)))
+        if self.sword_slash is not None:
+            self.sword_slash.set_volume(self.sfx_volume)
+        for sound in self.sfx.values():
+            sound.set_volume(self.sfx_volume)
+        return self.sfx_volume
 
     def start_level_music(self, path: str | Path = LEVEL_1_MUSIC_PATH) -> None:
         if not self.enabled:
@@ -82,14 +115,14 @@ class AudioManager:
         if not music_path.is_file():
             return
         pygame.mixer.music.load(music_path)
-        pygame.mixer.music.set_volume(0.0 if self.music_muted else MUSIC_VOLUME)
+        pygame.mixer.music.set_volume(0.0 if self.music_muted else self.music_volume)
         pygame.mixer.music.play(loops=-1)
 
     def toggle_music_mute(self) -> bool:
         self.music_muted = not self.music_muted
         if self.enabled:
             pygame.mixer.music.set_volume(
-                0.0 if self.music_muted else MUSIC_VOLUME
+                0.0 if self.music_muted else self.music_volume
             )
         return self.music_muted
 

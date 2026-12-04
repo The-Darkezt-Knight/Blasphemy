@@ -86,6 +86,7 @@ def _load_fantasy_base_animations(
 class Goblin(Enemy):
     """Agile ground rusher wielding a dagger (Goblin v1)."""
 
+    mob_key = "goblin"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(8.0),
@@ -146,7 +147,9 @@ class Goblin(Enemy):
 
         if self.state == "attack":
             self.velocity.x = (
-                self.facing * 120.0 if self.animator.frame_index in (5, 6) else 0.0
+                self.facing * 120.0 * self.speed_multiplier
+                if self.animator.frame_index in (5, 6)
+                else 0.0
             )
             self._move_physics(collision_rects, one_way_rects, dt)
             finished = self.animator.update(dt)
@@ -176,13 +179,13 @@ class Goblin(Enemy):
         else:
             if abs(delta_x) <= GOBLIN_DETECTION_RANGE and vertical_overlap:
                 self.facing = 1 if delta_x >= 0 else -1
-                self.velocity.x = self.facing * GOBLIN_CHASE_SPEED
+                self.velocity.x = self.facing * GOBLIN_CHASE_SPEED * self.speed_multiplier
             else:
                 if self.rect.left <= self.patrol_left:
                     self.facing = 1
                 elif self.rect.right >= self.patrol_right:
                     self.facing = -1
-                self.velocity.x = self.facing * GOBLIN_PATROL_SPEED
+                self.velocity.x = self.facing * GOBLIN_PATROL_SPEED * self.speed_multiplier
             self.state = "run"
             self.animator.play("run")
 
@@ -206,6 +209,7 @@ class Goblin(Enemy):
 class LevelThreeMushroom(Enemy):
     """Level 3 Mushroom with close melee (Attack.png) and v1.2 heavy slam (Attack2.png)."""
 
+    mob_key = "mushroom"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(6.0),
@@ -288,7 +292,7 @@ class LevelThreeMushroom(Enemy):
 
         if self.state == "special":
             self.velocity.x = (
-                self.facing * MUSHROOM_SPECIAL_LUNGE_SPEED
+                self.facing * MUSHROOM_SPECIAL_LUNGE_SPEED * self.speed_multiplier
                 if self.animator.frame_index in (6, 7)
                 else 0.0
             )
@@ -322,7 +326,7 @@ class LevelThreeMushroom(Enemy):
                 self._special_sfx_played = False
                 self.animator.play("special", restart=True)
             else:
-                self.velocity.x = self.facing * MUSHROOM_APPROACH_SPEED
+                self.velocity.x = self.facing * MUSHROOM_APPROACH_SPEED * self.speed_multiplier
                 self.state = "run"
                 self.animator.play("run")
                 self.animator.update(dt)
@@ -352,6 +356,7 @@ class LevelThreeMushroom(Enemy):
 class LevelThreeFlyingEye(Enemy):
     """Level 3 Flying Eye with close bite (Attack.png) and v1.2 whirlwind dive (Attack2.png)."""
 
+    mob_key = "flying_eye"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
     SPECS = {
         "idle": EnemyAnimationSpec(9.0),
@@ -475,7 +480,7 @@ class LevelThreeFlyingEye(Enemy):
                 if delta.length_squared():
                     self.special_direction = delta.normalize()
             else:
-                self.velocity = self.special_direction * FLYING_EYE_SPECIAL_SPEED
+                self.velocity = self.special_direction * FLYING_EYE_SPECIAL_SPEED * self.speed_multiplier
             self._move_floating(collision_rects, dt)
             finished = self.animator.update(dt)
             if self.animator.frame_index >= 5 and not self._special_sfx_played:
@@ -512,7 +517,7 @@ class LevelThreeFlyingEye(Enemy):
                 self.animator.play("special", restart=True)
                 return
             if delta.length_squared():
-                self.velocity = delta.normalize() * FLYING_EYE_CHASE_SPEED
+                self.velocity = delta.normalize() * FLYING_EYE_CHASE_SPEED * self.speed_multiplier
             self._move_floating(collision_rects, dt)
             self.animator.update(dt)
         else:

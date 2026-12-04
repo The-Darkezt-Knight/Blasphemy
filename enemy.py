@@ -148,6 +148,7 @@ def _sheet_frames(
 class Enemy:
     """Shared health, respawning, collision, drawing, and hit reaction behavior."""
 
+    mob_key = ""
     projectile_explodes_on_hit = False
 
     def __init__(
@@ -172,6 +173,7 @@ class Enemy:
         self.base_damage = damage
         self.damage = damage
         self.damage_multiplier = 1.0
+        self.speed_multiplier = 1.0
         self.animator = animator
         self.facing = -1
         self.grounded = False
@@ -232,6 +234,12 @@ class Enemy:
     def apply_damage_multiplier(self, multiplier: float) -> None:
         self.damage_multiplier = multiplier
         self.damage = self.scaled_damage(self.base_damage)
+
+    def apply_dev_stats(self, stats: Any) -> None:
+        self.max_health = max(1, int(stats.health))
+        self.health = self.max_health
+        self.apply_damage_multiplier(self.damage_multiplier * stats.attack_multiplier)
+        self.speed_multiplier = max(0.05, float(stats.speed_multiplier))
 
     def _reset_behavior(self) -> None:
         pass
@@ -368,6 +376,7 @@ class Enemy:
 class Toad(Enemy):
     """Ground enemy that patrols, chases, and performs a short melee combo."""
 
+    mob_key = "toad"
     _animation_cache: dict[str, list[pygame.Surface]] | None = None
 
     SPECS = {
@@ -472,13 +481,13 @@ class Toad(Enemy):
         else:
             if abs(delta_x) <= TOAD_DETECTION_RANGE and vertical_overlap:
                 self.facing = 1 if delta_x >= 0 else -1
-                self.velocity.x = self.facing * TOAD_CHASE_SPEED
+                self.velocity.x = self.facing * TOAD_CHASE_SPEED * self.speed_multiplier
             else:
                 if self.rect.left <= self.patrol_left:
                     self.facing = 1
                 elif self.rect.right >= self.patrol_right:
                     self.facing = -1
-                self.velocity.x = self.facing * TOAD_PATROL_SPEED
+                self.velocity.x = self.facing * TOAD_PATROL_SPEED * self.speed_multiplier
             self.state = "walk"
             self.animator.play("walk")
 
@@ -502,6 +511,7 @@ class Toad(Enemy):
 class Slime(Enemy):
     """Hopping enemy whose descending body and landing are its attack."""
 
+    mob_key = "slime"
     _animation_cache: dict[str, dict[str, list[pygame.Surface]]] = {}
 
     SPECS = {
@@ -629,7 +639,9 @@ class Slime(Enemy):
                 self.velocity.x = 0.0
             self._move_physics(collision_rects, one_way_rects, dt)
             if self.animator.update(dt):
-                self.velocity.x = self.facing * self.pending_jump_speed
+                self.velocity.x = (
+                    self.facing * self.pending_jump_speed * self.speed_multiplier
+                )
                 self.velocity.y = -SLIME_JUMP_SPEED
                 self.grounded = False
                 self.state = "jump_up"
