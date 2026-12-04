@@ -19,7 +19,9 @@ from settings import (
     FINAL_BOSS_HEADBUTT_DAMAGE,
     FINAL_BOSS_INTRO_DURATION,
     FINAL_BOSS_MAX_HEALTH,
+    FINAL_BOSS_PIERCE_INTERVAL,
     FINAL_BOSS_POOL_WARNING_DURATION,
+    FINAL_BOSS_TENTACLE_ATTACK_COOLDOWN,
     FINAL_BOSS_TENTACLE_DAMAGE,
     FINAL_BOSS_TENTACLE_COUNT,
     FINAL_BOSS_TENTACLE_HEALTH,
@@ -537,7 +539,7 @@ class FinalBoss:
         self.tentacles: list[TentacleStrike] = []
         self.pierces: list[GroundPierce] = []
         self.tentacle_spawn_timer = 0.0
-        self.head_attack_count = 0
+        self.pierce_spawn_timer = FINAL_BOSS_PIERCE_INTERVAL
         self.wave_index = 0
         self.head_phase_damage = 0
         self.head_target_x = float(FINAL_BOSS_BACKGROUND_X)
@@ -691,6 +693,8 @@ class FinalBoss:
                 and all(tentacle.finished for tentacle in self.anchored_tentacles)
             ):
                 self._begin_head_warning(player_rect.centerx)
+            else:
+                self._update_pierce_spawning(player_rect.centerx, dt)
             return
 
         if self.phase == "head_warning":
@@ -711,21 +715,25 @@ class FinalBoss:
                 self.active = True
                 self.head_phase_damage = 0
                 self.headbutt_cooldown = 0.72
-                self.tentacle_spawn_timer = 1.15
-                self.head_attack_count = 0
+                self.tentacle_spawn_timer = (
+                    FINAL_BOSS_TENTACLE_ATTACK_COOLDOWN
+                )
+                self.pierce_spawn_timer = FINAL_BOSS_PIERCE_INTERVAL
             return
 
         if self.phase == "head_active":
             self._update_head_active(player_rect, dt)
             self.tentacle_spawn_timer -= dt
             max_tentacles = 2 if self.wave_index >= 3 else 1
-            interval = 1.45 if max_tentacles == 2 else 1.85
             if (
                 self.tentacle_spawn_timer <= 0.0
                 and len(self.tentacles) + len(self.pierces) < max_tentacles
             ):
-                self._spawn_head_attack(player_rect.centerx)
-                self.tentacle_spawn_timer = interval
+                self._spawn_tentacle(player_rect.centerx)
+                self.tentacle_spawn_timer = (
+                    FINAL_BOSS_TENTACLE_ATTACK_COOLDOWN
+                )
+            self._update_pierce_spawning(player_rect.centerx, dt)
             return
 
         if self.phase == "head_retreat":
@@ -771,6 +779,12 @@ class FinalBoss:
             pierce for pierce in self.pierces if not pierce.finished
         ]
 
+    def _update_pierce_spawning(self, player_x: int, dt: float) -> None:
+        self.pierce_spawn_timer -= dt
+        if self.pierce_spawn_timer <= 0.0 and not self.pierces:
+            self._spawn_pierce(player_x)
+            self.pierce_spawn_timer = FINAL_BOSS_PIERCE_INTERVAL
+
     def _update_anchored_tentacles(
         self, dt: float, player_x: int
     ) -> None:
@@ -792,7 +806,7 @@ class FinalBoss:
         self.tentacles.clear()
         self.pierces.clear()
         self.wave_index += 1
-        cooldown = max(1.25, 2.15 - (self.wave_index - 1) * 0.22)
+        self.pierce_spawn_timer = FINAL_BOSS_PIERCE_INTERVAL
         usable_width = ARENA_MAX_X - ARENA_MIN_X - 160
         spacing = usable_width / max(1, FINAL_BOSS_TENTACLE_COUNT - 1)
         self.anchored_tentacles = [
@@ -803,7 +817,7 @@ class FinalBoss:
                 self.long_slam_frames,
                 self.impact_frames,
                 spawn_delay=index * 0.14,
-                attack_cooldown=cooldown + index * 0.13,
+                attack_cooldown=FINAL_BOSS_TENTACLE_ATTACK_COOLDOWN,
             )
             for index in range(FINAL_BOSS_TENTACLE_COUNT)
         ]
@@ -825,13 +839,6 @@ class FinalBoss:
         self.active = False
         self.tentacles.clear()
         self.pierces.clear()
-
-    def _spawn_head_attack(self, player_x: int) -> None:
-        if self.head_attack_count % 2 == 0:
-            self._spawn_pierce(player_x)
-        else:
-            self._spawn_tentacle(player_x)
-        self.head_attack_count += 1
 
     def _spawn_tentacle(self, player_x: int) -> None:
         facing = self.rng.choice((-1, 1))
