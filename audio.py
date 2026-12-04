@@ -7,6 +7,8 @@ import pygame
 
 from settings import (
     BAT_SPIN_SFX_PATH,
+    BLOOD_PIERCE_SFX_COOLDOWN,
+    BLOOD_PIERCE_SFX_PATH,
     BOMB_EXPLODE_SFX_PATH,
     ENEMY_SWORD_SLASH_SFX_PATH,
     LEVEL_1_MUSIC_PATH,
@@ -22,10 +24,20 @@ ENEMY_SFX_PATHS: dict[str, str] = {
     "bomb_explode": BOMB_EXPLODE_SFX_PATH,
     "bat_spin": BAT_SPIN_SFX_PATH,
     "tentacle_splash": TENTACLE_SPLASH_SFX_PATH,
+    "tentacle_pierce": BLOOD_PIERCE_SFX_PATH,
 }
 
 SFX_COOLDOWNS: dict[str, float] = {
     "tentacle_splash": TENTACLE_SPLASH_SFX_COOLDOWN,
+    "tentacle_pierce": BLOOD_PIERCE_SFX_COOLDOWN,
+}
+
+# The source recordings contain long reverb/tails. Boss attacks only need their
+# initial transient, and limiting playback prevents several attacks from
+# layering seconds of residual splash audio over one another.
+SFX_MAX_TIMES_MS: dict[str, int] = {
+    "tentacle_splash": 1100,
+    "tentacle_pierce": 700,
 }
 
 
@@ -107,9 +119,10 @@ class AudioManager:
             return
         cooldown = SFX_COOLDOWNS.get(key, 0.0)
         now = time.monotonic()
-        if cooldown > 0.0 and now - self._last_played.get(key, -cooldown) < cooldown:
+        elapsed = now - self._last_played.get(key, -cooldown)
+        if cooldown > 0.0 and elapsed < cooldown:
             return
-        channel = sound.play()
+        channel = sound.play(maxtime=SFX_MAX_TIMES_MS.get(key, 0))
         self._last_played[key] = now
         if owner_id is not None and channel is not None:
             self._owned_channels[(key, owner_id)] = channel

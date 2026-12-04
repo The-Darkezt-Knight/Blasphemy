@@ -320,9 +320,11 @@ ENEMY_SWORD_SLASH_SFX_PATH = "soundtrack/enemies/roblox-sword-slash.mp3"
 BOMB_EXPLODE_SFX_PATH = "soundtrack/enemies/bomb-explode-angry-birds.mp3"
 BAT_SPIN_SFX_PATH = "soundtrack/enemies/crash-spin.mp3"
 TENTACLE_SPLASH_SFX_PATH = "soundtrack/enemies/large-water-splash-1.mp3"
+BLOOD_PIERCE_SFX_PATH = "soundtrack/enemies/blood-splashes.mp3"
 MUSIC_VOLUME = 0.45
 SFX_VOLUME = 0.75
 TENTACLE_SPLASH_SFX_COOLDOWN = 0.28
+BLOOD_PIERCE_SFX_COOLDOWN = 0.22
 SFX_PROXIMITY_MARGIN = 160
 
 
