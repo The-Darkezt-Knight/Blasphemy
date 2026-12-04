@@ -530,7 +530,8 @@ class Game:
                     if self.selected_level == 5:
                         self._start_ending_cutscene()
                         return
-                    self.level_complete = True
+                    self._start_game(self.selected_level + 1)
+                    return
                 else:
                     self.exit_prompt_remaining = 1.6
         self._update_damage_numbers(dt)

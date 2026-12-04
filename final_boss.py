@@ -964,7 +964,7 @@ class FinalBoss:
         rect = image.get_rect(
             midbottom=(
                 FINAL_BOSS_BACKGROUND_X - camera_x,
-                FINAL_BOSS_GROUND_Y - camera_y + 20,
+                FINAL_BOSS_GROUND_Y - camera_y + 34,
             )
         )
         surface.blit(image, rect)

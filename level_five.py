@@ -404,8 +404,43 @@ class LevelFive:
         actor_rects: tuple[pygame.Rect, ...] = (),
     ) -> None:
         self._draw_decorations(surface, camera_x, camera_y, foreground=True)
+        self._draw_arena_ground_lip(surface, camera_x, camera_y)
         if self.boss_arena_locked:
             self._draw_boss_barrier(surface, camera_x, camera_y)
+
+    def _draw_arena_ground_lip(
+        self, surface: pygame.Surface, camera_x: int, camera_y: int
+    ) -> None:
+        """Redraw the floor edge over actors so boss bases remain underground."""
+        lip_depth = 18
+        viewport = pygame.Rect(camera_x, camera_y, SCREEN_WIDTH, SCREEN_HEIGHT)
+        for segment_index, ground in enumerate(self.ground_segments):
+            if ground.right < FINAL_BOSS_ARENA_LEFT or not ground.colliderect(
+                viewport
+            ):
+                continue
+            screen_rect = ground.move(-camera_x, -camera_y)
+            clip_rect = pygame.Rect(
+                screen_rect.left,
+                screen_rect.top,
+                screen_rect.width,
+                lip_depth,
+            ).clip(surface.get_rect())
+            if clip_rect.width <= 0 or clip_rect.height <= 0:
+                continue
+            previous_clip = surface.get_clip()
+            surface.set_clip(clip_rect)
+            x = screen_rect.left
+            column = 0
+            while x < screen_rect.right:
+                tile = self.ground_cap_tiles[
+                    (segment_index * 7 + column * 3)
+                    % len(self.ground_cap_tiles)
+                ]
+                surface.blit(tile, (x, screen_rect.top))
+                x += GROUND_TILE_WIDTH
+                column += 1
+            surface.set_clip(previous_clip)
 
     def _draw_boss_barrier(
         self, surface: pygame.Surface, camera_x: int, camera_y: int
