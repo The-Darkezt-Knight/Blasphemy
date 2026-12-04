@@ -7,6 +7,7 @@ import pygame
 
 from enemy import Enemy, EnemyAnimationSpec, EnemyAnimator, Slime
 from level_two_enemies import Cultist, Zombie, _grid_row
+from new_enemies import FireSkull
 from settings import (
     CULTIST_HEIGHT,
     FLYING_EYE_CHASE_SPEED,
@@ -577,7 +578,11 @@ def create_level_three_enemies() -> list[Enemy]:
         LevelThreeFlyingEye((7800, 350), (7480, 8120)),
         Goblin((7840, 600 - GOBLIN_HEIGHT), (7520, 8090)),
         Cultist((8010, 600 - CULTIST_HEIGHT), (7860, 8100)),
-        # Segment 9: (8290, 670, 710) — Giant Frog boss arena & exit door at 8800
+        FireSkull((1120, 320), (760, 1740)),
+        FireSkull((3300, 300), (2800, 4050)),
+        FireSkull((5400, 310), (4880, 6160)),
+        FireSkull((7360, 300), (6780, 8060)),
+        # Segment 9: (8290, 670, 710) — Mutant Toad boss arena & exit at 8800
     ]
     for enemy in enemies:
         enemy.respawn_delay = LEVEL_THREE_RESPAWN_DELAY

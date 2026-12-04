@@ -1,4 +1,4 @@
-"""Giant Frog boss encounter guarding the Level 3 exit."""
+"""Mutant Toad boss encounter guarding the Level 3 exit."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,16 +39,19 @@ ANIMATION_FPS = 10.0
 
 
 def _load_strip(
-    path: Path, frame_count: int
+    path: Path, frame_count: int, frame_size: tuple[int, int]
 ) -> list[pygame.Surface]:
     sheet = pygame.image.load(path).convert_alpha()
-    if sheet.get_size() != (frame_count * 40, 40):
+    frame_width, frame_height = frame_size
+    if sheet.get_size() != (frame_count * frame_width, frame_height):
         raise ValueError(
-            f"Unexpected Giant Frog sheet size {sheet.get_size()} for {path}"
+            f"Unexpected Mutant Toad sheet size {sheet.get_size()} for {path}"
         )
     return [
         pygame.transform.scale(
-            sheet.subsurface(pygame.Rect(index * 40, 0, 40, 40)).copy(),
+            sheet.subsurface(
+                pygame.Rect(index * frame_width, 0, frame_width, frame_height)
+            ).copy(),
             GIANT_FROG_SPRITE_SIZE,
         )
         for index in range(frame_count)
@@ -141,22 +144,25 @@ class FrogShockwave:
 
 
 class GiantFrog:
-    """A hopping boss with charged waves and periodic high-impact slams."""
+    """The Mutant Toad boss, retaining the Level 3 hopping encounter."""
 
     _cached_assets: tuple[dict[str, list[pygame.Surface]], int] | None = None
-    name = "Giant Frog"
+    name = "Mutant Toad"
     hud_color = (225, 67, 78)
-    exit_prompt = "Defeat the Giant Frog to unlock the ossuary exit!"
+    exit_prompt = "Defeat the Mutant Toad to unlock the ossuary exit!"
 
     def __init__(self) -> None:
         if GiantFrog._cached_assets is None:
-            root = Path("animations/enemy/GiantFrog2")
+            root = Path("animations/enemy/mutant-toad/Spritesheets")
+            idle = _load_strip(root / "mutant-toad-idle.png", 4, (80, 64))
+            jump = _load_strip(root / "mutant-toad-jump.png", 4, (80, 64))
+            attack = _load_strip(root / "mutant-toad-attack.png", 3, (80, 64))
             animations = {
-                "idle": _load_strip(root / "Idle.png", 5),
-                "jump": _load_strip(root / "Jump.png", 6),
-                "charge": _load_strip(root / "Charge.png", 7),
-                "attack": _load_strip(root / "Attack.png", 3),
-                "hit": _load_strip(root / "Hit.png", 3),
+                "idle": idle,
+                "jump": jump,
+                "charge": [*idle, *attack],
+                "attack": attack,
+                "hit": list(reversed(attack)),
             }
             visible_bottom = max(
                 frame.get_bounding_rect(min_alpha=4).bottom
@@ -625,6 +631,8 @@ class GiantFrog:
                 )
             frames = self.animations[animation_name]
             image = frames[min(len(frames) - 1, int(frame_position))]
+            if self.facing < 0:
+                image = pygame.transform.flip(image, True, False)
 
             if self.combat_state == "charging":
                 image = image.copy()

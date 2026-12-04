@@ -13,6 +13,7 @@ from level_three_enemies import (
     _load_fantasy_base_animations,
 )
 from level_two_enemies import Cultist, Zombie, _grid_row
+from new_enemies import Dragon, FireSkull, HellBeast
 from settings import (
     CULTIST_HEIGHT,
     FLYING_EYE_DAMAGE,
@@ -837,6 +838,13 @@ def create_level_four_enemies() -> list[Enemy]:
         LevelFourGoblin((8780, 610 - GOBLIN_HEIGHT), (8540, 9080)),
         LevelFourSkeleton((8960, 610 - SKELETON_HEIGHT), (8600, 9120)),
         LevelFourFlyingEye((8860, 350), (8480, 9260)),
+        FireSkull((1180, 300), (620, 1880)),
+        FireSkull((4380, 290), (3720, 5050)),
+        FireSkull((7420, 300), (6800, 8080)),
+        Dragon((3180, 270), (2520, 4300)),
+        Dragon((8080, 265), (7440, 9100)),
+        HellBeast((2040, 640 - 104), (1960, 2130)),
+        HellBeast((6280, 670 - 104), (6200, 6500)),
     ]
     for enemy in enemies:
         enemy.respawn_delay = LEVEL_FOUR_RESPAWN_DELAY

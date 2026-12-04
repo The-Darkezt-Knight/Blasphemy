@@ -6,6 +6,7 @@ import math
 import pygame
 
 from enemy import Enemy, EnemyAnimationSpec, EnemyAnimator
+from new_enemies import Crow
 from settings import (
     CULTIST_ATTACK_COOLDOWN,
     CULTIST_ATTACK_RANGE,
@@ -676,5 +677,8 @@ def create_level_two_enemies() -> list[Enemy]:
         Cultist((7250, 620 - CULTIST_HEIGHT), (7000, 7440)),
         Mushroom((8210, 670 - MUSHROOM_HEIGHT), (7840, 8500)),
         Zombie((8990, 670 - ZOMBIE_HEIGHT), (8850, 9300)),
+        Crow((1220, 330), (800, 1900)),
+        Crow((4820, 300), (4300, 5500)),
+        Crow((7580, 325), (7000, 8350)),
     ]
     return enemies

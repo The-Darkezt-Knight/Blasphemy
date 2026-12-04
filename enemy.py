@@ -698,6 +698,9 @@ class Slime(Enemy):
 
 def create_level_one_enemies() -> list[Enemy]:
     """Create lively pairs while keeping patrol pockets on solid ground."""
+    # Imported here to keep the shared enemy base free of circular imports.
+    from new_enemies import Crow
+
     return [
         Slime((560, GROUND_Y - SLIME_HEIGHT), (300, 780), "Blue"),
         Toad((1040, GROUND_Y - TOAD_HEIGHT), (840, 1370)),
@@ -714,5 +717,8 @@ def create_level_one_enemies() -> list[Enemy]:
         Slime((8170, GROUND_Y - SLIME_HEIGHT), (8110, 8330), "Red"),
         Slime((8820, GROUND_Y - SLIME_HEIGHT), (8680, 8980), "Red"),
         Toad((9080, GROUND_Y - TOAD_HEIGHT), (9020, 9180)),
+        Crow((1540, 330), (1250, 2060)),
+        Crow((4380, 300), (4100, 5100)),
+        Crow((7180, 320), (6750, 7700)),
     ]
 
